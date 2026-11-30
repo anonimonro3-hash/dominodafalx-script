@@ -1,0 +1,541 @@
+-- DominoDaFalx | Solara Script
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local plr = Players.LocalPlayer
+local pGui = plr:WaitForChild("PlayerGui")
+
+local old = pGui:FindFirstChild("DominoDaFalxGui")
+if old then pcall(function() old:Destroy() end) end
+
+local function getHuman(p)
+    local c = p and p.Character
+    if not c or not c.Parent then return nil end
+    local h = c:FindFirstChildOfClass("Humanoid")
+    if not h or h.Health <= 0 then return nil end
+    local r = c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso") or c:FindFirstChild("UpperTorso") or c:FindFirstChild("Head")
+    if not r or not r:IsA("BasePart") then return nil end
+    local hd = c:FindFirstChild("Head")
+    local torso = c:FindFirstChild("UpperTorso") or c:FindFirstChild("Torso") or r
+    local foot = c:FindFirstChild("LeftFoot") or c:FindFirstChild("RightFoot") or c:FindFirstChild("Left Leg") or c:FindFirstChild("Right Leg")
+    return {
+        plr = p,
+        char = c,
+        hum = h,
+        root = r,
+        head = (hd and hd:IsA("BasePart")) and hd or r,
+        chest = (torso and torso:IsA("BasePart")) and torso or r,
+        foot = (foot and foot:IsA("BasePart")) and foot or nil
+    }
+end
+
+local function getAimPosition(hd, partName)
+    if not hd or not hd.root or not hd.root.Parent then return nil end
+    if partName == "Cabeza" then
+        if hd.head and hd.head.Parent then
+            return hd.head.Position
+        end
+        return hd.root.Position + Vector3.new(0, 1.5, 0)
+    elseif partName == "Pies" then
+        if hd.foot and hd.foot.Parent then
+            return hd.foot.Position - Vector3.new(0, 0.4, 0)
+        end
+        return hd.root.Position - Vector3.new(0, 2.6, 0)
+    else
+        if hd.chest and hd.chest.Parent then
+            return hd.chest.Position
+        end
+        return hd.root.Position
+    end
+end
+
+local C = {
+    Bg = Color3.fromRGB(8, 8, 11), Side = Color3.fromRGB(12, 12, 16), Panel = Color3.fromRGB(17, 17, 21),
+    El = Color3.fromRGB(27, 27, 32), Red = Color3.fromRGB(235, 35, 45), RedD = Color3.fromRGB(130, 22, 30),
+    White = Color3.fromRGB(240, 240, 240), Gray = Color3.fromRGB(155, 160, 165), Green = Color3.fromRGB(0, 220, 100),
+    M1 = Color3.fromRGB(90, 255, 145), M2 = Color3.fromRGB(0, 175, 75)
+}
+
+local COLORS = {
+    Celeste = Color3.fromRGB(0, 195, 255), Verde = Color3.fromRGB(0, 220, 100), Rojo = Color3.fromRGB(245, 45, 55),
+    Azul = Color3.fromRGB(60, 130, 255), Morado = Color3.fromRGB(175, 75, 255), Blanco = Color3.fromRGB(245, 245, 245),
+    Amarillo = Color3.fromRGB(255, 215, 40)
+}
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "DominoDaFalxGui"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 9999
+gui.Parent = pGui
+
+local fovFrame = Instance.new("Frame")
+fovFrame.Name = "FovCircle"
+fovFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+fovFrame.Position = UDim2.fromScale(0.5, 0.5)
+fovFrame.Size = UDim2.fromOffset(340, 340)
+fovFrame.BackgroundTransparency = 1
+fovFrame.BorderSizePixel = 0
+fovFrame.Visible = false
+fovFrame.ZIndex = 5
+fovFrame.Parent = gui
+
+local fovCorner = Instance.new("UICorner")
+fovCorner.CornerRadius = UDim.new(1, 0)
+fovCorner.Parent = fovFrame
+
+local fovStroke = Instance.new("UIStroke")
+fovStroke.Color = C.Red
+fovStroke.Thickness = 1.6
+fovStroke.Transparency = 0.25
+fovStroke.Parent = fovFrame
+
+local function round(o, r)
+    local u = Instance.new("UICorner")
+    u.CornerRadius = UDim.new(0, r or 8)
+    u.Parent = o
+end
+
+local function border(o, col, t)
+    local s = Instance.new("UIStroke")
+    s.Color = col or C.Red
+    s.Thickness = t or 1
+    s.Parent = o
+end
+
+local function lbl(parent, text, pos, size, col, ts)
+    local l = Instance.new("TextLabel")
+    l.BackgroundTransparency = 1; l.Position = pos; l.Size = size; l.Text = text
+    l.TextColor3 = col or C.White; l.Font = Enum.Font.Gotham; l.TextSize = ts or 13
+    l.TextXAlignment = Enum.TextXAlignment.Left; l.ZIndex = 15; l.Parent = parent
+    return l
+end
+
+local function btn(parent, text, pos, size, col, tr)
+    local b = Instance.new("TextButton")
+    b.Position = pos; b.Size = size; b.BackgroundColor3 = col or C.El
+    b.BackgroundTransparency = tr or 0.35; b.BorderSizePixel = 0; b.Text = text
+    b.TextColor3 = C.White; b.Font = Enum.Font.GothamBold; b.TextSize = 13
+    b.AutoButtonColor = false; b.ZIndex = 15; b.Parent = parent
+    round(b, 7)
+    return b
+end
+
+local function sec(parent, text, y)
+    lbl(parent, text, UDim2.new(0, 8, 0, y), UDim2.new(1, -16, 0, 22), C.Red, 14)
+end
+
+local function tog(parent, text, y, def, cb)
+    local f = Instance.new("Frame")
+    f.Position = UDim2.new(0, 8, 0, y); f.Size = UDim2.new(1, -16, 0, 38)
+    f.BackgroundColor3 = C.El; f.BackgroundTransparency = 0.35; f.BorderSizePixel = 0; f.ZIndex = 14; f.Parent = parent
+    round(f, 7)
+    lbl(f, text, UDim2.new(0, 12, 0, 0), UDim2.new(0.7, 0, 1, 0), C.White, 13)
+    local state = def == true
+    local sw = btn(f, state and "ON" or "OFF", UDim2.new(1, -64, 0.5, -12), UDim2.new(0, 54, 0, 24), state and C.Red or C.RedD, 0.15)
+    sw.MouseButton1Click:Connect(function()
+        state = not state; sw.Text = state and "ON" or "OFF"; sw.BackgroundColor3 = state and C.Red or C.RedD
+        if cb then pcall(cb, state) end
+    end)
+    return f
+end
+
+local dragSlider = nil
+local function sld(parent, text, y, minV, maxV, initV, cb)
+    local f = Instance.new("Frame")
+    f.Position = UDim2.new(0, 8, 0, y); f.Size = UDim2.new(1, -16, 0, 62)
+    f.BackgroundColor3 = C.El; f.BackgroundTransparency = 0.35; f.BorderSizePixel = 0; f.ZIndex = 14; f.Parent = parent
+    round(f, 7)
+    local val = math.clamp(initV or minV, minV, maxV)
+    lbl(f, text, UDim2.new(0, 12, 0, 5), UDim2.new(0.7, 0, 0, 20), C.White, 13)
+    local num = lbl(f, tostring(val), UDim2.new(1, -55, 0, 5), UDim2.new(0, 43, 0, 20), C.Red, 13)
+    num.TextXAlignment = Enum.TextXAlignment.Right
+    local bar = Instance.new("TextButton")
+    bar.Text = ""; bar.AutoButtonColor = false; bar.Position = UDim2.new(0, 12, 0, 38); bar.Size = UDim2.new(1, -24, 0, 10)
+    bar.BackgroundColor3 = Color3.fromRGB(55, 55, 60); bar.BackgroundTransparency = 0.25; bar.BorderSizePixel = 0; bar.ZIndex = 15; bar.Parent = f
+    round(bar, 5)
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new((val - minV) / math.max(maxV - minV, 1), 0, 1, 0)
+    fill.BackgroundColor3 = C.Red; fill.BorderSizePixel = 0; fill.ZIndex = 16; fill.Parent = bar
+    round(fill, 5)
+    local function setX(ax)
+        local r = math.clamp((ax - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1), 0, 1)
+        val = math.floor(minV + (maxV - minV) * r + 0.5)
+        num.Text = tostring(val); fill.Size = UDim2.new((val - minV) / math.max(maxV - minV, 1), 0, 1, 0)
+        if cb then pcall(cb, val) end
+    end
+    bar.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragSlider = setX; setX(inp.Position.X) end
+    end)
+    return f
+end
+
+local function drop(parent, text, y, opts, cb)
+    local f = Instance.new("Frame")
+    f.Position = UDim2.new(0, 8, 0, y); f.Size = UDim2.new(1, -16, 0, 46)
+    f.BackgroundColor3 = C.El; f.BackgroundTransparency = 0.35; f.BorderSizePixel = 0; f.ZIndex = 14; f.Parent = parent
+    round(f, 7)
+    lbl(f, text, UDim2.new(0, 12, 0, 0), UDim2.new(0.42, 0, 1, 0), C.White, 13)
+    local idx = 1
+    local sel = btn(f, opts[idx] .. " v", UDim2.new(0.48, 0, 0.15, 0), UDim2.new(0.49, 0, 0.7, 0), C.RedD, 0.15)
+    sel.MouseButton1Click:Connect(function()
+        idx = (idx % #opts) + 1; sel.Text = opts[idx] .. " v"
+        if cb then pcall(cb, opts[idx]) end
+    end)
+    return f
+end
+
+local openBtn = btn(gui, "D", UDim2.new(0, 15, 0.5, -24), UDim2.new(0, 48, 0, 48), C.Bg, 0.25)
+openBtn.TextSize = 22; openBtn.TextColor3 = C.Red; openBtn.ZIndex = 25; round(openBtn, 24); border(openBtn, C.Red, 2)
+
+local main = Instance.new("Frame")
+main.Size = UDim2.fromOffset(780, 500); main.Position = UDim2.new(0.5, -390, 0.5, -250)
+main.BackgroundColor3 = C.Bg; main.BackgroundTransparency = 0.45; main.BorderSizePixel = 0
+main.Visible = true; main.ClipsDescendants = true; main.ZIndex = 10; main.Parent = gui
+round(main, 14); border(main, C.Red, 2)
+
+local rain = Instance.new("Frame")
+rain.Size = UDim2.new(1, 0, 1, 0); rain.BackgroundTransparency = 1; rain.ClipsDescendants = true; rain.ZIndex = 11; rain.Parent = main
+
+local rng = Random.new()
+local drops = {}
+for i = 1, 20 do
+    local x = math.floor(((i - 1) / 20) * 780) + 4
+    local len = rng:NextInteger(6, 10)
+    local spd = rng:NextNumber(85, 180)
+    local y0 = rng:NextNumber(-500, 500)
+    local chars = {}
+    for j = 1, len do
+        local t = Instance.new("TextLabel")
+        t.BackgroundTransparency = 1; t.Size = UDim2.fromOffset(14, 15)
+        t.Position = UDim2.fromOffset(x, y0 - (j - 1) * 14); t.Font = Enum.Font.Code; t.TextSize = 13
+        t.Text = rng:NextInteger(0, 1) == 1 and "1" or "0"; t.ZIndex = 11
+        t.TextColor3 = (j == 1) and C.M1 or C.M2
+        t.TextTransparency = math.clamp(0.2 + ((j - 1) / math.max(len - 1, 1)) * 0.7, 0.2, 0.9); t.Parent = rain
+        table.insert(chars, {l = t, o = -(j - 1) * 14})
+    end
+    table.insert(drops, {x = x, y = y0, s = spd, len = len * 14, chars = chars, ft = rng:NextNumber(0.06, 0.16)})
+end
+
+local top = Instance.new("Frame")
+top.Size = UDim2.new(1, 0, 0, 55); top.BackgroundColor3 = C.Side; top.BackgroundTransparency = 0.40; top.BorderSizePixel = 0; top.ZIndex = 13; top.Parent = main
+lbl(top, "DominoDaFalx", UDim2.new(0, 18, 0, 6), UDim2.new(0, 260, 0, 26), C.Red, 20)
+lbl(top, "SOLARA USER MODE", UDim2.new(0, 18, 0, 31), UDim2.new(0, 250, 0, 17), C.Gray, 10)
+lbl(top, "ONLINE", UDim2.new(1, -135, 0, 18), UDim2.new(0, 80, 0, 20), C.Green, 11)
+local closeX = btn(top, "X", UDim2.new(1, -45, 0, 10), UDim2.new(0, 34, 0, 34), C.RedD, 0.15)
+
+local side = Instance.new("ScrollingFrame")
+side.Position = UDim2.new(0, 0, 0, 55); side.Size = UDim2.new(0, 170, 1, -55)
+side.BackgroundColor3 = C.Side; side.BackgroundTransparency = 0.40; side.BorderSizePixel = 0
+side.ScrollBarThickness = 2; side.CanvasSize = UDim2.new(0, 0, 0, 0); side.AutomaticCanvasSize = Enum.AutomaticSize.Y; side.ZIndex = 13; side.Parent = main
+local sp = Instance.new("UIPadding"); sp.PaddingTop = UDim.new(0, 10); sp.PaddingBottom = UDim.new(0, 10); sp.PaddingLeft = UDim.new(0, 8); sp.PaddingRight = UDim.new(0, 8); sp.Parent = side
+local sl = Instance.new("UIListLayout"); sl.FillDirection = Enum.FillDirection.Vertical; sl.SortOrder = Enum.SortOrder.LayoutOrder; sl.Padding = UDim.new(0, 8); sl.Parent = side
+
+local tabNames = {"Inicio", "Movimiento", "Jugador", "Combate", "Visuales", "Configuracion"}
+local pages, tabBtns = {}, {}
+
+local content = Instance.new("Frame")
+content.Position = UDim2.new(0, 180, 0, 65); content.Size = UDim2.new(1, -190, 1, -75)
+content.BackgroundColor3 = C.Panel; content.BackgroundTransparency = 0.55; content.BorderSizePixel = 0; content.ZIndex = 13; content.Parent = main
+round(content, 10); border(content, C.RedD, 1)
+
+for i, name in ipairs(tabNames) do
+    local pg = Instance.new("ScrollingFrame")
+    pg.Position = UDim2.new(0, 12, 0, 12); pg.Size = UDim2.new(1, -24, 1, -24)
+    pg.BackgroundTransparency = 1; pg.BorderSizePixel = 0; pg.ScrollBarThickness = 3
+    pg.CanvasSize = UDim2.new(0, 0, 0, 560); pg.Visible = false; pg.ZIndex = 14; pg.Parent = content
+    pages[name] = pg
+    local b = btn(side, name, UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, 38), C.El, 0.35)
+    b.LayoutOrder = i; b.TextXAlignment = Enum.TextXAlignment.Left
+    local pad = Instance.new("UIPadding"); pad.PaddingLeft = UDim.new(0, 12); pad.Parent = b
+    tabBtns[name] = b
+end
+
+local spdOn, spdVal, jmpOn, jmpVal = false, 65, false, 75
+local espOn, nameTagOn, espColName = false, false, "Celeste"
+local hls, nameTags = {}, {}
+local specOn, specIdx, specLbl = false, 1, nil
+local aimOn, lookOn, fovVal, smVal = false, false, 170, 5
+local aimPart = "Cabeza"
+local aimKeyType, aimKeyCode = "Mouse", Enum.UserInputType.MouseButton1
+local aimKeyHeld, listeningKey, keyBtn = false, false, nil
+local showFovOn, visTransp, rainOn, closed = false, 30, true, false
+
+local function formatKeyLabel()
+    if aimKeyType == "Mouse" then
+        if aimKeyCode == Enum.UserInputType.MouseButton1 then return "Clic Izquierdo" end
+        if aimKeyCode == Enum.UserInputType.MouseButton2 then return "Clic Derecho" end
+        if aimKeyCode == Enum.UserInputType.MouseButton3 then return "Clic Central" end
+        return tostring(aimKeyCode.Name)
+    end
+    return tostring(aimKeyCode.Name)
+end
+
+local function isMatchingAimInput(inp)
+    if not inp then return false end
+    if aimKeyType == "Mouse" then
+        return inp.UserInputType == aimKeyCode
+    end
+    return inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == aimKeyCode
+end
+
+local function applyMove()
+    local me = getHuman(plr)
+    if not me then return end
+    if spdOn then me.hum.WalkSpeed = spdVal end
+    if jmpOn then
+        if me.hum.UseJumpPower then me.hum.JumpPower = jmpVal else me.hum.JumpHeight = math.clamp(jmpVal / 7, 7, 75) end
+    end
+end
+plr.CharacterAdded:Connect(function() task.wait(0.1); applyMove() end)
+
+local function syncFovCircle()
+    if closed or not gui or not gui.Parent then fovFrame.Visible = false; return end
+    local d = math.clamp(fovVal * 2, 40, 1400)
+    fovFrame.Size = UDim2.fromOffset(d, d); fovStroke.Transparency = math.clamp(visTransp / 100, 0, 0.9)
+    fovFrame.Visible = showFovOn or (aimOn and lookOn)
+end
+
+local function clearMap(tbl)
+    for k, inst in pairs(tbl) do if inst and inst.Parent then pcall(function() inst:Destroy() end) end; tbl[k] = nil end
+end
+
+local function syncJugadorVisuals()
+    local col = COLORS[espColName] or COLORS.Celeste
+    if not espOn then clearMap(hls) end
+    if not nameTagOn then clearMap(nameTags) end
+    if not espOn and not nameTagOn then return end
+    for _, p in ipairs(Players:GetPlayers()) do
+        local hd = (p ~= plr) and getHuman(p) or nil
+        if espOn then
+            local h = hls[p]
+            if hd then
+                if not h or not h.Parent then
+                    h = Instance.new("Highlight"); h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop; h.FillTransparency = 1; h.OutlineTransparency = 0; hls[p] = h
+                end
+                h.Adornee = hd.char; h.OutlineColor = col; h.Parent = hd.char
+            elseif h then pcall(function() h:Destroy() end); hls[p] = nil end
+        end
+        if nameTagOn then
+            local bb = nameTags[p]
+            if hd then
+                if not bb or not bb.Parent then
+                    bb = Instance.new("BillboardGui"); bb.Name = "DominoNameTag"; bb.Size = UDim2.fromOffset(180, 26); bb.StudsOffset = Vector3.new(0, 2.4, 0); bb.AlwaysOnTop = true
+                    local tl = Instance.new("TextLabel"); tl.Size = UDim2.fromScale(1, 1); tl.BackgroundTransparency = 1; tl.Font = Enum.Font.GothamBold; tl.TextSize = 14; tl.TextStrokeTransparency = 0.25; tl.TextStrokeColor3 = Color3.fromRGB(10, 10, 12); tl.Parent = bb
+                    bb.Parent = gui; nameTags[p] = bb
+                end
+                bb.Adornee = hd.head
+                local tl = bb:FindFirstChildOfClass("TextLabel")
+                if tl then tl.Text = (p.DisplayName ~= "" and p.DisplayName) or p.Name; tl.TextColor3 = col end
+            elseif bb then pcall(function() bb:Destroy() end); nameTags[p] = nil end
+        end
+    end
+end
+
+local function resetCam()
+    local hd = getHuman(plr); local cam = workspace.CurrentCamera
+    if cam then cam.CameraType = Enum.CameraType.Custom; if hd then cam.CameraSubject = hd.hum end end
+end
+
+local function syncSpec()
+    if not specOn then resetCam(); return end
+    local list = {}
+    for _, p in ipairs(Players:GetPlayers()) do if p ~= plr and getHuman(p) then table.insert(list, p) end end
+    if #list == 0 then resetCam(); if specLbl then specLbl.Text = "Espectando: Ninguno" end; return end
+    if specIdx > #list then specIdx = 1 end
+    local hd = getHuman(list[specIdx]); local cam = workspace.CurrentCamera
+    if hd and cam then cam.CameraType = Enum.CameraType.Custom; cam.CameraSubject = hd.hum; if specLbl then specLbl.Text = "Human: " .. list[specIdx].Name end end
+end
+
+local function getNearestInFov(cam)
+    local me = getHuman(plr)
+    if not me or not cam then return nil, nil end
+    local ctr = Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
+    local bestHd, bestPos, bestScreenDist = nil, nil, fovVal
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= plr then
+            local hd = getHuman(p)
+            if hd then
+                local aimPos = getAimPosition(hd, aimPart)
+                if aimPos then
+                    local sp, on = cam:WorldToViewportPoint(aimPos)
+                    if on and sp.Z > 0 then
+                        local dScreen = (Vector2.new(sp.X, sp.Y) - ctr).Magnitude
+                        if dScreen <= bestScreenDist then
+                            bestScreenDist = dScreen
+                            bestHd = hd
+                            bestPos = aimPos
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return bestHd, bestPos
+end
+
+local function closeAll()
+    if closed then return end; closed = true
+    espOn = false; nameTagOn = false; specOn = false; aimOn = false; lookOn = false; showFovOn = false; rainOn = false; aimKeyHeld = false; listeningKey = false
+    fovFrame.Visible = false; resetCam(); clearMap(hls); clearMap(nameTags)
+    if gui and gui.Parent then pcall(function() gui:Destroy() end) end
+end
+
+local p = pages["Inicio"]
+sec(p, "DOMINODAFALX", 8)
+lbl(p, "Interfaz transparente con lluvia 0/1 y nucleo human.", UDim2.new(0, 8, 0, 36), UDim2.new(1, -16, 0, 22), C.Gray, 12)
+lbl(p, "Estado: Listo en Solara", UDim2.new(0, 8, 0, 68), UDim2.new(1, -16, 0, 22), C.Green, 13)
+
+p = pages["Movimiento"]
+sec(p, "MOVIMIENTO HUMAN", 8)
+tog(p, "Velocidad personalizada", 38, false, function(s) spdOn = s; applyMove() end)
+sld(p, "Velocidad", 84, 16, 220, 65, function(v) spdVal = v; applyMove() end)
+tog(p, "Salto personalizado", 156, false, function(s) jmpOn = s; applyMove() end)
+sld(p, "Potencia de salto", 202, 25, 220, 75, function(v) jmpVal = v; applyMove() end)
+
+p = pages["Jugador"]
+sec(p, "ESPECTAR HUMAN", 8)
+tog(p, "Espectar human", 38, false, function(s) specOn = s; syncSpec() end)
+local nb = btn(p, "SIGUIENTE HUMAN", UDim2.new(0, 8, 0, 84), UDim2.new(0, 170, 0, 34), C.RedD, 0.15)
+nb.MouseButton1Click:Connect(function() specIdx = specIdx + 1; if specOn then syncSpec() end end)
+specLbl = lbl(p, "Espectando: OFF", UDim2.new(0, 188, 0, 90), UDim2.new(1, -196, 0, 22), C.Gray, 12)
+sec(p, "ESP CONTORNO Y NOMBRE", 132)
+tog(p, "ESP Contorno", 162, false, function(s) espOn = s; syncJugadorVisuals() end)
+tog(p, "Mostrar nombre", 208, false, function(s) nameTagOn = s; syncJugadorVisuals() end)
+drop(p, "Color", 254, {"Celeste", "Verde", "Rojo", "Azul", "Morado", "Blanco", "Amarillo"}, function(c) espColName = c; syncJugadorVisuals() end)
+
+p = pages["Combate"]
+sec(p, "COMBATE HUMAN", 8)
+tog(p, "Activar Combate", 38, false, function(s) aimOn = s; if not s then aimKeyHeld = false end; syncFovCircle() end)
+tog(p, "Enfocar human en FOV", 84, false, function(s) lookOn = s; syncFovCircle() end)
+drop(p, "Apuntar a", 130, {"Cabeza", "Pecho", "Pies"}, function(partSel) aimPart = partSel end)
+
+local bindRow = Instance.new("Frame")
+bindRow.Position = UDim2.new(0, 8, 0, 182); bindRow.Size = UDim2.new(1, -16, 0, 46)
+bindRow.BackgroundColor3 = C.El; bindRow.BackgroundTransparency = 0.35; bindRow.BorderSizePixel = 0; bindRow.ZIndex = 14; bindRow.Parent = p
+round(bindRow, 7)
+lbl(bindRow, "Tecla Aim", UDim2.new(0, 12, 0, 0), UDim2.new(0.42, 0, 1, 0), C.White, 13)
+keyBtn = btn(bindRow, formatKeyLabel(), UDim2.new(0.48, 0, 0.15, 0), UDim2.new(0.49, 0, 0.7, 0), C.RedD, 0.15)
+keyBtn.MouseButton1Click:Connect(function()
+    listeningKey = true
+    aimKeyHeld = false
+    keyBtn.Text = "Presiona tecla/clic..."
+    keyBtn.BackgroundColor3 = C.Red
+end)
+
+sld(p, "FOV", 236, 30, 500, 170, function(v) fovVal = v; syncFovCircle() end)
+sld(p, "Smooth", 306, 1, 100, 5, function(v) smVal = v end)
+
+p = pages["Visuales"]
+sec(p, "VISUALES", 8)
+tog(p, "Mostrar FOV", 38, false, function(s) showFovOn = s; syncFovCircle() end)
+sld(p, "Transparencia", 84, 0, 100, 30, function(v) visTransp = v; syncFovCircle() end)
+
+p = pages["Configuracion"]
+sec(p, "APARIENCIA", 8)
+tog(p, "Lluvia 0 / 1", 38, true, function(s) rainOn = s; rain.Visible = s end)
+tog(p, "Boton flotante", 84, true, function(s) openBtn.Visible = s end)
+sec(p, "SCRIPT", 136)
+local cs = btn(p, "CERRAR SCRIPT", UDim2.new(0, 8, 0, 166), UDim2.new(0, 180, 0, 36), C.RedD, 0.15)
+cs.MouseButton1Click:Connect(closeAll)
+
+local function setTab(name)
+    for k, v in pairs(pages) do v.Visible = (k == name) end
+    for k, b in pairs(tabBtns) do b.BackgroundColor3 = (k == name) and C.RedD or C.El end
+end
+for k, b in pairs(tabBtns) do b.MouseButton1Click:Connect(function() setTab(k) end) end
+
+local dragging, dStart, sPos = false, nil, nil
+top.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true; dStart = inp.Position; sPos = main.Position end
+end)
+
+UIS.InputBegan:Connect(function(inp)
+    if closed then return end
+    if listeningKey then
+        if inp.UserInputType == Enum.UserInputType.Keyboard then
+            if inp.KeyCode == Enum.KeyCode.Escape then
+                listeningKey = false
+                keyBtn.Text = formatKeyLabel()
+                keyBtn.BackgroundColor3 = C.RedD
+                return
+            end
+            aimKeyType = "Keyboard"
+            aimKeyCode = inp.KeyCode
+            listeningKey = false
+            keyBtn.Text = formatKeyLabel()
+            keyBtn.BackgroundColor3 = C.RedD
+            return
+        elseif inp.UserInputType == Enum.UserInputType.MouseButton1
+            or inp.UserInputType == Enum.UserInputType.MouseButton2
+            or inp.UserInputType == Enum.UserInputType.MouseButton3 then
+            aimKeyType = "Mouse"
+            aimKeyCode = inp.UserInputType
+            listeningKey = false
+            keyBtn.Text = formatKeyLabel()
+            keyBtn.BackgroundColor3 = C.RedD
+            return
+        end
+    end
+    if isMatchingAimInput(inp) then
+        aimKeyHeld = true
+    end
+end)
+
+UIS.InputChanged:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseMovement then
+        if dragSlider then dragSlider(inp.Position.X)
+        elseif dragging then
+            local d = inp.Position - dStart
+            main.Position = UDim2.new(sPos.X.Scale, sPos.X.Offset + d.X, sPos.Y.Scale, sPos.Y.Offset + d.Y)
+        end
+    end
+end)
+
+UIS.InputEnded:Connect(function(inp)
+    if isMatchingAimInput(inp) then
+        aimKeyHeld = false
+    end
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false; dragSlider = nil end
+end)
+
+openBtn.MouseButton1Click:Connect(function() main.Visible = not main.Visible end)
+closeX.MouseButton1Click:Connect(function() main.Visible = false end)
+
+RunService.RenderStepped:Connect(function(dt)
+    if closed or not gui or not gui.Parent then return end
+    local step = math.min(dt, 0.05)
+    if main.Visible and rainOn then
+        for _, d in ipairs(drops) do
+            d.y = d.y + d.s * step
+            if d.y - d.len > 520 then d.y = rng:NextNumber(-160, -20) end
+            d.ft = d.ft - step
+            local flip = false
+            if d.ft <= 0 then d.ft = rng:NextNumber(0.06, 0.16); flip = true end
+            for _, c in ipairs(d.chars) do
+                c.l.Position = UDim2.fromOffset(d.x, d.y + c.o)
+                if flip and rng:NextNumber() < 0.35 then c.l.Text = rng:NextInteger(0, 1) == 1 and "1" or "0" end
+            end
+        end
+    end
+    if spdOn or jmpOn then pcall(applyMove) end
+    if espOn or nameTagOn then pcall(syncJugadorVisuals) end
+    if specOn then pcall(syncSpec) end
+
+    if aimOn and lookOn and aimKeyHeld and not specOn then
+        local cam = workspace.CurrentCamera
+        if cam then
+            local _, aimPos = getNearestInFov(cam)
+            if aimPos then
+                local cf = cam.CFrame
+                local ag = math.clamp((105 - smVal) / 100 * step * 85, 0.78, 1)
+                cam.CFrame = cf:Lerp(CFrame.lookAt(cf.Position, aimPos), ag)
+            end
+        end
+    end
+end)
+
+syncFovCircle()
+setTab("Inicio")
+print("[DominoDaFalx] Script completo y sin errores")

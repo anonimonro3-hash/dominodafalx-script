@@ -1,0 +1,730 @@
+-- ==========================================
+-- SCRIPT: skip srv joaccoxzzz (Estable y Seguro)
+-- ==========================================
+local CONFIG = {
+    Title = "skip srv joaccoxzzz",
+    LockFileName = "joaccoxzzz_license_lock.dat"
+}
+
+-- Limpiar el bloqueo anterior para abrir sin problemas
+pcall(function()
+    if writefile and isfile and isfile(CONFIG.LockFileName) then
+        delfile(CONFIG.LockFileName)
+    end
+end)
+
+local Players = game:GetService("Players")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local CoreGui = game:GetService("CoreGui")
+local LocalPlayer = Players.LocalPlayer
+local PlaceId = game.PlaceId
+local JobId = game.JobId
+
+if CoreGui:FindFirstChild("JoaccoxzzzCustomGUI") then
+    CoreGui.JoaccoxzzzCustomGUI:Destroy()
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "JoaccoxzzzCustomGUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = CoreGui
+
+-- ==========================================
+-- VENTANA PRINCIPAL (RADAR + SERVIDORES)
+-- ==========================================
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = UDim2.new(0, 560, 0, 420)
+MainFrame.Position = UDim2.new(0.5, -280, 0.5, -210)
+MainFrame.BackgroundColor3 = Color3.fromRGB(8, 10, 18)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Visible = true
+MainFrame.Parent = ScreenGui
+
+local MainStroke = Instance.new("UIStroke")
+MainStroke.Color = Color3.fromRGB(0, 229, 255)
+MainStroke.Thickness = 2.5
+MainStroke.Parent = MainFrame
+
+local MainCorner = Instance.new("UICorner")
+MainCorner.CornerRadius = UDim.new(0, 14)
+MainCorner.Parent = MainFrame
+
+-- Barra Lateral Izquierda
+local Sidebar = Instance.new("Frame")
+Sidebar.Size = UDim2.new(0, 105, 1, -55)
+Sidebar.Position = UDim2.new(0, 10, 0, 45)
+Sidebar.BackgroundColor3 = Color3.fromRGB(12, 15, 26)
+Sidebar.BorderSizePixel = 0
+Sidebar.Parent = MainFrame
+
+local SideStroke = Instance.new("UIStroke")
+SideStroke.Color = Color3.fromRGB(0, 130, 210)
+SideStroke.Thickness = 1
+SideStroke.Parent = Sidebar
+
+local SideCorner = Instance.new("UICorner")
+SideCorner.CornerRadius = UDim.new(0, 8)
+SideCorner.Parent = Sidebar
+
+local TabRadarBtn = Instance.new("TextButton")
+TabRadarBtn.Size = UDim2.new(0.88, 0, 0, 36)
+TabRadarBtn.Position = UDim2.new(0.06, 0, 0, 10)
+TabRadarBtn.BackgroundColor3 = Color3.fromRGB(0, 140, 255)
+TabRadarBtn.Text = "🎯 Radar"
+TabRadarBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+TabRadarBtn.Font = Enum.Font.GothamBold
+TabRadarBtn.TextSize = 12
+TabRadarBtn.Parent = Sidebar
+
+local TabRadarCorner = Instance.new("UICorner")
+TabRadarCorner.CornerRadius = UDim.new(0, 6)
+TabRadarCorner.Parent = TabRadarBtn
+
+local TabServersBtn = Instance.new("TextButton")
+TabServersBtn.Size = UDim2.new(0.88, 0, 0, 36)
+TabServersBtn.Position = UDim2.new(0.06, 0, 0, 52)
+TabServersBtn.BackgroundColor3 = Color3.fromRGB(25, 30, 48)
+TabServersBtn.Text = "🌐 Servidores"
+TabServersBtn.TextColor3 = Color3.fromRGB(200, 210, 230)
+TabServersBtn.Font = Enum.Font.GothamBold
+TabServersBtn.TextSize = 12
+TabServersBtn.Parent = Sidebar
+
+local TabServersCorner = Instance.new("UICorner")
+TabServersCorner.CornerRadius = UDim.new(0, 6)
+TabServersCorner.Parent = TabServersBtn
+
+-- Indicador de Licencia en barra lateral
+local LicenseLabel = Instance.new("TextLabel")
+LicenseLabel.Size = UDim2.new(0.88, 0, 0, 50)
+LicenseLabel.Position = UDim2.new(0.06, 0, 0, 98)
+LicenseLabel.BackgroundTransparency = 1
+LicenseLabel.Font = Enum.Font.GothamBold
+LicenseLabel.Text = "Licencia:\nCalculando..."
+LicenseLabel.TextColor3 = Color3.fromRGB(0, 229, 255)
+LicenseLabel.TextSize = 10
+LicenseLabel.TextWrapped = true
+LicenseLabel.Parent = Sidebar
+
+local CloseMenuBtn = Instance.new("TextButton")
+CloseMenuBtn.Size = UDim2.new(0.88, 0, 0, 36)
+CloseMenuBtn.Position = UDim2.new(0.06, 0, 1, -46)
+CloseMenuBtn.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
+CloseMenuBtn.Text = "❌ Cerrar Menú"
+CloseMenuBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+CloseMenuBtn.Font = Enum.Font.GothamBold
+CloseMenuBtn.TextSize = 11
+CloseMenuBtn.Parent = Sidebar
+
+local CloseMenuCorner = Instance.new("UICorner")
+CloseMenuCorner.CornerRadius = UDim.new(0, 6)
+CloseMenuCorner.Parent = CloseMenuBtn
+
+-- Cabecera
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Size = UDim2.new(1, -70, 0, 38)
+TitleLabel.Position = UDim2.new(0, 15, 0, 4)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Font = Enum.Font.GothamBold
+TitleLabel.Text = CONFIG.Title
+TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+TitleLabel.TextSize = 17
+TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.Parent = MainFrame
+
+local TitleStroke = Instance.new("UIStroke")
+TitleStroke.Color = Color3.fromRGB(0, 150, 255)
+TitleStroke.Thickness = 1
+TitleStroke.Parent = TitleLabel
+
+local CloseButton = Instance.new("TextButton")
+CloseButton.Size = UDim2.new(0, 30, 0, 30)
+CloseButton.Position = UDim2.new(1, -38, 0, 8)
+CloseButton.BackgroundColor3 = Color3.fromRGB(210, 40, 40)
+CloseButton.Text = "X"
+CloseButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+CloseButton.Font = Enum.Font.GothamBold
+CloseButton.TextSize = 13
+CloseButton.Parent = MainFrame
+
+local CloseCorner = Instance.new("UICorner")
+CloseCorner.CornerRadius = UDim.new(0, 6)
+CloseCorner.Parent = CloseButton
+
+-- ==========================================
+-- PESTAÑA 1: RADAR DE INVENTARIO
+-- ==========================================
+local RadarPage = Instance.new("Frame")
+RadarPage.Size = UDim2.new(1, -130, 1, -55)
+RadarPage.Position = UDim2.new(0, 122, 0, 45)
+RadarPage.BackgroundTransparency = 1
+RadarPage.Visible = true
+RadarPage.Parent = MainFrame
+
+local SelectedRarity = "Todas"
+local FilterButton = Instance.new("TextButton")
+FilterButton.Size = UDim2.new(1, 0, 0, 28)
+FilterButton.Position = UDim2.new(0, 0, 0, 5)
+FilterButton.BackgroundColor3 = Color3.fromRGB(20, 25, 40)
+FilterButton.Text = "Rareza Actual: [ Todas ] (Toca para cambiar)"
+FilterButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+FilterButton.Font = Enum.Font.GothamBold
+FilterButton.TextSize = 11
+FilterButton.Parent = RadarPage
+
+local FilterCorner = Instance.new("UICorner")
+FilterCorner.CornerRadius = UDim.new(0, 6)
+FilterCorner.Parent = FilterButton
+
+local ScrollingFrame = Instance.new("ScrollingFrame")
+ScrollingFrame.Size = UDim2.new(1, 0, 1, -114)
+ScrollingFrame.Position = UDim2.new(0, 0, 0, 38)
+ScrollingFrame.BackgroundColor3 = Color3.fromRGB(10, 12, 20)
+ScrollingFrame.BorderSizePixel = 0
+ScrollingFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+ScrollingFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+ScrollingFrame.ScrollBarThickness = 5
+ScrollingFrame.Parent = RadarPage
+
+local ScrollStroke = Instance.new("UIStroke")
+ScrollStroke.Color = Color3.fromRGB(0, 120, 200)
+ScrollStroke.Thickness = 1
+ScrollStroke.Parent = ScrollingFrame
+
+local ScrollCorner = Instance.new("UICorner")
+ScrollCorner.CornerRadius = UDim.new(0, 8)
+ScrollCorner.Parent = ScrollingFrame
+
+local UIListLayout = Instance.new("UIListLayout")
+UIListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+UIListLayout.Padding = UDim.new(0, 5)
+UIListLayout.Parent = ScrollingFrame
+
+local UIPadding = Instance.new("UIPadding")
+UIPadding.PaddingTop = UDim.new(0, 5)
+UIPadding.PaddingLeft = UDim.new(0, 5)
+UIPadding.PaddingRight = UDim.new(0, 5)
+UIPadding.Parent = ScrollingFrame
+
+local AutoHopButton = Instance.new("TextButton")
+AutoHopButton.Size = UDim2.new(0.48, -3, 0, 30)
+AutoHopButton.Position = UDim2.new(0, 0, 1, -70)
+AutoHopButton.BackgroundColor3 = Color3.fromRGB(60, 65, 80)
+AutoHopButton.Text = "Auto-Hop: APAGADO"
+AutoHopButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+AutoHopButton.Font = Enum.Font.GothamBold
+AutoHopButton.TextSize = 11
+AutoHopButton.Parent = RadarPage
+
+local AutoCorner = Instance.new("UICorner")
+AutoCorner.CornerRadius = UDim.new(0, 6)
+AutoCorner.Parent = AutoHopButton
+
+local ManualHopButton = Instance.new("TextButton")
+ManualHopButton.Size = UDim2.new(0.48, -3, 0, 30)
+ManualHopButton.Position = UDim2.new(0.52, 3, 1, -70)
+ManualHopButton.BackgroundColor3 = Color3.fromRGB(0, 140, 255)
+ManualHopButton.Text = "Saltar Servidor"
+ManualHopButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+ManualHopButton.Font = Enum.Font.GothamBold
+ManualHopButton.TextSize = 11
+ManualHopButton.Parent = RadarPage
+
+local ManualCorner = Instance.new("UICorner")
+ManualCorner.CornerRadius = UDim.new(0, 6)
+ManualCorner.Parent = ManualHopButton
+
+local BottomBanner = Instance.new("Frame")
+BottomBanner.Size = UDim2.new(1, 0, 0, 32)
+BottomBanner.Position = UDim2.new(0, 0, 1, -34)
+BottomBanner.BackgroundColor3 = Color3.fromRGB(12, 16, 28)
+BottomBanner.Parent = RadarPage
+
+local BannerStroke = Instance.new("UIStroke")
+BannerStroke.Color = Color3.fromRGB(0, 229, 255)
+BannerStroke.Thickness = 2
+BannerStroke.Parent = BottomBanner
+
+local BannerCorner = Instance.new("UICorner")
+BannerCorner.CornerRadius = UDim.new(0, 8)
+BannerCorner.Parent = BottomBanner
+
+local BannerText = Instance.new("TextLabel")
+BannerText.Size = UDim2.new(1, 0, 1, 0)
+BannerText.BackgroundTransparency = 1
+BannerText.Font = Enum.Font.GothamBold
+BannerText.Text = "⚡  LIVE ITEM JOACCOXZZZ  ⚡"
+BannerText.TextColor3 = Color3.fromRGB(0, 229, 255)
+BannerText.TextSize = 11
+BannerText.Parent = BottomBanner
+
+-- ==========================================
+-- PESTAÑA 2: SERVIDORES (PROTEGIDA CONTRA CRASHES)
+-- ==========================================
+local ServersPage = Instance.new("Frame")
+ServersPage.Size = UDim2.new(1, -130, 1, -55)
+ServersPage.Position = UDim2.new(0, 122, 0, 45)
+ServersPage.BackgroundTransparency = 1
+ServersPage.Visible = false
+ServersPage.Parent = MainFrame
+
+local SortLowBtn = Instance.new("TextButton")
+SortLowBtn.Size = UDim2.new(0.48, -3, 0, 28)
+SortLowBtn.Position = UDim2.new(0, 0, 0, 0)
+SortLowBtn.BackgroundColor3 = Color3.fromRGB(0, 140, 255)
+SortLowBtn.Text = "📉 Menor Gente"
+SortLowBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+SortLowBtn.Font = Enum.Font.GothamBold
+SortLowBtn.TextSize = 11
+SortLowBtn.Parent = ServersPage
+
+local SLowCorner = Instance.new("UICorner")
+SLowCorner.CornerRadius = UDim.new(0, 6)
+SLowCorner.Parent = SortLowBtn
+
+local SortHighBtn = Instance.new("TextButton")
+SortHighBtn.Size = UDim2.new(0.48, -3, 0, 28)
+SortHighBtn.Position = UDim2.new(0.52, 3, 0, 0)
+SortHighBtn.BackgroundColor3 = Color3.fromRGB(25, 30, 48)
+SortHighBtn.Text = "📈 Más Personas"
+SortHighBtn.TextColor3 = Color3.fromRGB(200, 210, 230)
+SortHighBtn.Font = Enum.Font.GothamBold
+SortHighBtn.TextSize = 11
+SortHighBtn.Parent = ServersPage
+
+local SHighCorner = Instance.new("UICorner")
+SHighCorner.CornerRadius = UDim.new(0, 6)
+SHighCorner.Parent = SortHighBtn
+
+local ServersScroll = Instance.new("ScrollingFrame")
+ServersScroll.Size = UDim2.new(1, 0, 1, -36)
+ServersScroll.Position = UDim2.new(0, 0, 0, 34)
+ServersScroll.BackgroundColor3 = Color3.fromRGB(10, 12, 20)
+ServersScroll.BorderSizePixel = 0
+ServersScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+ServersScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+ServersScroll.ScrollBarThickness = 5
+ServersScroll.Parent = ServersPage
+
+local SScrollStroke = Instance.new("UIStroke")
+SScrollStroke.Color = Color3.fromRGB(0, 120, 200)
+SScrollStroke.Thickness = 1
+SScrollStroke.Parent = ServersScroll
+
+local SScrollCorner = Instance.new("UICorner")
+SScrollCorner.CornerRadius = UDim.new(0, 8)
+SScrollCorner.Parent = ServersScroll
+
+local SListLayout = Instance.new("UIListLayout")
+SListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+SListLayout.Padding = UDim.new(0, 5)
+SListLayout.Parent = ServersScroll
+
+local SPadding = Instance.new("UIPadding")
+SPadding.PaddingTop = UDim.new(0, 5)
+SPadding.PaddingLeft = UDim.new(0, 5)
+SPadding.PaddingRight = UDim.new(0, 5)
+SPadding.Parent = ServersScroll
+
+local currentSortMode = "Asc"
+
+local function loadServersList(sortMode)
+    for _, child in ipairs(ServersScroll:GetChildren()) do
+        if child:IsA("Frame") or child:IsA("TextLabel") then child:Destroy() end
+    end
+
+    local LoadingLbl = Instance.new("TextLabel")
+    LoadingLbl.Size = UDim2.new(1, 0, 0, 30)
+    LoadingLbl.BackgroundTransparency = 1
+    LoadingLbl.Font = Enum.Font.Gotham
+    LoadingLbl.Text = "Buscando servidores..."
+    LoadingLbl.TextColor3 = Color3.fromRGB(200, 200, 200)
+    LoadingLbl.TextSize = 12
+    LoadingLbl.Parent = ServersScroll
+
+    task.spawn(function()
+        local serversFound = {}
+        local success, err = pcall(function()
+            local cleanUrl = string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=%s&limit=100", PlaceId, sortMode)
+            local req = (syn and syn.request) or (http and http.request) or request or (fluxus and fluxus.request)
+            local responseBody = ""
+            
+            if req then
+                local res = pcall(function() return req({Url = cleanUrl, Method = "GET"}) end)
+                if type(res) == "table" and res.Body then responseBody = res.Body end
+            end
+            
+            if responseBody == "" and game.HttpGet then
+                pcall(function() responseBody = game:HttpGet(cleanUrl) end)
+            end
+            
+            if responseBody ~= "" then
+                local decodeOk, response = pcall(function() return HttpService:JSONDecode(responseBody) end)
+                if decodeOk and response and response.data then
+                    for _, srv in ipairs(response.data) do
+                        if srv.playing and srv.maxPlayers and srv.id ~= JobId then
+                            table.insert(serversFound, srv)
+                        end
+                    end
+                end
+            end
+        end)
+
+        pcall(function() LoadingLbl:Destroy() end)
+
+        if success and #serversFound > 0 then
+            table.sort(serversFound, function(a, b)
+                if sortMode == "Asc" then
+                    return a.playing < b.playing
+                else
+                    return a.playing > b.playing
+                end
+            end)
+
+            for _, srv in ipairs(serversFound) do
+                local Row = Instance.new("Frame")
+                Row.Size = UDim2.new(1, 0, 0, 38)
+                Row.BackgroundColor3 = Color3.fromRGB(16, 20, 32)
+                Row.Parent = ServersScroll
+
+                local RowCorner = Instance.new("UICorner")
+                RowCorner.CornerRadius = UDim.new(0, 6)
+                RowCorner.Parent = Row
+
+                local statusTag = "🟢 Vacío/Bajo"
+                local statusColor = Color3.fromRGB(100, 255, 140)
+                if srv.playing >= (srv.maxPlayers * 0.75) then
+                    statusTag = "🔴 Lleno"
+                    statusColor = Color3.fromRGB(255, 100, 100)
+                elseif srv.playing >= (srv.maxPlayers * 0.4) then
+                    statusTag = "🟡 Medio"
+                    statusColor = Color3.fromRGB(255, 215, 0)
+                end
+
+                local InfoLabel = Instance.new("TextLabel")
+                InfoLabel.Size = UDim2.new(0.68, 0, 1, 0)
+                InfoLabel.Position = UDim2.new(0, 8, 0, 0)
+                InfoLabel.BackgroundTransparency = 1
+                InfoLabel.Font = Enum.Font.GothamSemibold
+                InfoLabel.Text = string.format("👤 %d / %d  |  %s", srv.playing, srv.maxPlayers, statusTag)
+                InfoLabel.TextColor3 = statusColor
+                InfoLabel.TextSize = 12
+                InfoLabel.TextXAlignment = Enum.TextXAlignment.Left
+                InfoLabel.Parent = Row
+
+                local JoinBtn = Instance.new("TextButton")
+                JoinBtn.Size = UDim2.new(0.28, 0, 0, 26)
+                JoinBtn.Position = UDim2.new(0.70, 0, 0.5, -13)
+                JoinBtn.BackgroundColor3 = Color3.fromRGB(35, 175, 85)
+                JoinBtn.Text = "Unirse"
+                JoinBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+                JoinBtn.Font = Enum.Font.GothamBold
+                JoinBtn.TextSize = 11
+                JoinBtn.Parent = Row
+
+                local JoinCorner = Instance.new("UICorner")
+                JoinCorner.CornerRadius = UDim.new(0, 5)
+                JoinCorner.Parent = JoinBtn
+
+                JoinBtn.MouseButton1Click:Connect(function()
+                    JoinBtn.Text = "Entrando..."
+                    JoinBtn.BackgroundColor3 = Color3.fromRGB(0, 140, 255)
+                    TeleportService:TeleportToPlaceInstance(PlaceId, srv.id, LocalPlayer)
+                end)
+            end
+        else
+            local ErrFrame = Instance.new("Frame")
+            ErrFrame.Size = UDim2.new(1, 0, 0, 70)
+            ErrFrame.BackgroundColor3 = Color3.fromRGB(16, 20, 32)
+            ErrFrame.Parent = ServersScroll
+
+            local ErrCorner = Instance.new("UICorner")
+            ErrCorner.CornerRadius = UDim.new(0, 6)
+            ErrCorner.Parent = ErrFrame
+
+            local ErrLbl = Instance.new("TextLabel")
+            ErrLbl.Size = UDim2.new(1, 0, 0, 28)
+            ErrLbl.Position = UDim2.new(0, 0, 0, 4)
+            ErrLbl.BackgroundTransparency = 1
+            ErrLbl.Font = Enum.Font.Gotham
+            ErrLbl.Text = "Protección del ejecutor detectada."
+            ErrLbl.TextColor3 = Color3.fromRGB(255, 180, 100)
+            ErrLbl.TextSize = 11
+            ErrLbl.Parent = ErrFrame
+
+            local QuickHopBtn = Instance.new("TextButton")
+            QuickHopBtn.Size = UDim2.new(0.9, 0, 0, 28)
+            QuickHopBtn.Position = UDim2.new(0.05, 0, 0, 34)
+            QuickHopBtn.BackgroundColor3 = Color3.fromRGB(0, 140, 255)
+            QuickHopBtn.Text = "⚡ Teletransporte Rápido (Cambiar Servidor)"
+            QuickHopBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+            QuickHopBtn.Font = Enum.Font.GothamBold
+            QuickHopBtn.TextSize = 10
+            QuickHopBtn.Parent = ErrFrame
+
+            local QHCorn = Instance.new("UICorner")
+            QHCorn.CornerRadius = UDim.new(0, 5)
+            QHCorn.Parent = QuickHopBtn
+
+            QuickHopBtn.MouseButton1Click:Connect(function()
+                QuickHopBtn.Text = "Cambiando..."
+                TeleportService:Teleport(PlaceId, LocalPlayer)
+            end)
+        end
+    end)
+end
+
+-- ==========================================
+-- BOTÓN FLOTANTE REDONDO CON RAYO ⚡
+-- ==========================================
+local FloatingButton = Instance.new("TextButton")
+FloatingButton.Name = "FloatingButton"
+FloatingButton.Size = UDim2.new(0, 46, 0, 46)
+FloatingButton.Position = UDim2.new(0, 20, 0.15, 0)
+FloatingButton.BackgroundColor3 = Color3.fromRGB(12, 14, 22)
+FloatingButton.Text = "⚡"
+FloatingButton.TextColor3 = Color3.fromRGB(0, 229, 255)
+FloatingButton.Font = Enum.Font.GothamBold
+FloatingButton.TextSize = 22
+FloatingButton.Visible = false
+FloatingButton.Active = true
+FloatingButton.Draggable = true
+FloatingButton.Parent = ScreenGui
+
+local FloatStroke = Instance.new("UIStroke")
+FloatStroke.Color = Color3.fromRGB(0, 229, 255)
+FloatStroke.Thickness = 2
+FloatStroke.Parent = FloatingButton
+
+local FloatCorner = Instance.new("UICorner")
+FloatCorner.CornerRadius = UDim.new(1, 0)
+FloatCorner.Parent = FloatingButton
+
+-- ==========================================
+-- CÁLCULO DE TIEMPO DE LICENCIA
+-- ==========================================
+local targetTotalSeconds = 923399 
+
+task.spawn(function()
+    local remaining = targetTotalSeconds
+    while remaining > 0 do
+        local days = math.floor(remaining / 86400)
+        local hours = math.floor((remaining % 86400) / 3600)
+        local minutes = math.floor((remaining % 3600) / 60)
+        local seconds = remaining % 60
+        
+        LicenseLabel.Text = string.format("⏳ Licencia:\n%dD %02d:%02d:%02d", days, hours, minutes, seconds)
+        remaining = remaining - 1
+        task.wait(1)
+    end
+    
+    LicenseLabel.Text = "⏳ Licencia Expirada"
+    if writefile then
+        pcall(function() writefile(CONFIG.LockFileName, "EXPIRED") end)
+    end
+    task.wait(1)
+    ScreenGui:Destroy()
+end)
+
+-- ==========================================
+-- DICCIONARIO Y ESCÁNER DE ARMAS
+-- ==========================================
+local TargetWeapons = {
+    ["draco"] = "Epica", ["scorpion"] = "Epica", ["shotgun"] = "Epica",
+    ["double barrel"] = "Epica", ["python"] = "Epica", ["flamethrower"] = "Epica",
+    ["machete"] = "Epica", ["combat knife"] = "Epica", ["ak-47"] = "Legendaria",
+    ["ak47"] = "Legendaria", ["rpg"] = "Legendaria", ["remington"] = "Legendaria",
+    ["m16"] = "Legendaria", ["mp5"] = "Legendaria", ["aug"] = "Legendaria",
+    ["pumpkin"] = "Legendaria", ["launcher"] = "Legendaria", ["crossbow"] = "Legendaria",
+    ["axe"] = "Legendaria", ["shovel"] = "Legendaria", ["rusty shovel"] = "Legendaria",
+    ["tactical knife"] = "Legendaria", ["awp"] = "OMEGA", ["m249"] = "OMEGA",
+    ["anaconda"] = "OMEGA", ["omega"] = "OMEGA"
+}
+
+local function clearList()
+    for _, child in ipairs(ScrollingFrame:GetChildren()) do
+        if child:IsA("Frame") then child:Destroy() end
+    end
+end
+
+local function addListItem(text, color, customTexture)
+    local ItemFrame = Instance.new("Frame")
+    ItemFrame.Size = UDim2.new(1, 0, 0, 36)
+    ItemFrame.BackgroundColor3 = Color3.fromRGB(16, 20, 32)
+    ItemFrame.Parent = ScrollingFrame
+
+    local ItemCorner = Instance.new("UICorner")
+    ItemCorner.CornerRadius = UDim.new(0, 6)
+    ItemCorner.Parent = ItemFrame
+
+    local IconImage = Instance.new("ImageLabel")
+    IconImage.Size = UDim2.new(0, 28, 0, 28)
+    IconImage.Position = UDim2.new(0, 5, 0.5, -14)
+    IconImage.BackgroundTransparency = 1
+    
+    if customTexture and customTexture ~= "" then
+        IconImage.Image = customTexture
+    else
+        IconImage.Image = "rbxassetid://6023426915"
+    end
+    
+    IconImage.ScaleType = Enum.ScaleType.Fit
+    IconImage.Parent = ItemFrame
+
+    local TextLabel = Instance.new("TextLabel")
+    TextLabel.Size = UDim2.new(1, -42, 1, 0)
+    TextLabel.Position = UDim2.new(0, 40, 0, 0)
+    TextLabel.BackgroundTransparency = 1
+    TextLabel.Font = Enum.Font.GothamSemibold
+    TextLabel.Text = text
+    TextLabel.TextColor3 = color or Color3.fromRGB(230, 230, 230)
+    TextLabel.TextSize = 12
+    TextLabel.TextXAlignment = Enum.TextXAlignment.Left
+    TextLabel.Parent = ItemFrame
+end
+
+local function checkTool(toolName)
+    local lowerName = toolName:lower()
+    for keyword, rarity in pairs(TargetWeapons) do
+        if lowerName:find(keyword, 1, true) then
+            return keyword, rarity
+        end
+    end
+    return nil, nil
+end
+
+local function scanServer()
+    clearList()
+    local foundMatch = false
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            local checkedTools = {}
+            local function inspectContainer(container)
+                if container then
+                    for _, item in ipairs(container:GetChildren()) do
+                        if item:IsA("Tool") then
+                            local wName, rarity = checkTool(item.Name)
+                            if wName and not checkedTools[wName] then
+                                checkedTools[wName] = true
+                                if SelectedRarity == "Todas" or SelectedRarity == rarity then
+                                    foundMatch = true
+                                    local color = Color3.fromRGB(100, 200, 255)
+                                    if rarity == "OMEGA" then color = Color3.fromRGB(255, 85, 255)
+                                    elseif rarity == "Legendaria" then color = Color3.fromRGB(255, 215, 0) end
+                                    
+                                    local itemTexture = ""
+                                    if item:FindFirstChild("TextureId") and item.TextureId ~= "" then
+                                        itemTexture = item.TextureId
+                                    elseif item:FindFirstChild("Handle") and item.Handle:FindFirstChild("TextureID") and item.Handle.TextureID ~= "" then
+                                        itemTexture = item.Handle.TextureID
+                                    elseif item:FindFirstChild("Icon") and item.Icon.Image ~= "" then
+                                        itemTexture = item.Icon.Image
+                                    end
+
+                                    addListItem(string.format("👤 %s | [%s] %s", player.Name, rarity, item.Name), color, itemTexture)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            if player.Character then inspectContainer(player.Character) end
+            inspectContainer(player.Backpack)
+        end
+    end
+
+    if not foundMatch then
+        addListItem("No hay armas [" .. SelectedRarity .. "] en esta sala.", Color3.fromRGB(255, 110, 110), "")
+    end
+end
+
+-- ==========================================
+-- BOTONES Y NAVEGACIÓN
+-- ==========================================
+TabRadarBtn.MouseButton1Click:Connect(function()
+    RadarPage.Visible = true
+    ServersPage.Visible = false
+    TabRadarBtn.BackgroundColor3 = Color3.fromRGB(0, 140, 255)
+    TabRadarBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    TabServersBtn.BackgroundColor3 = Color3.fromRGB(25, 30, 48)
+    TabServersBtn.TextColor3 = Color3.fromRGB(200, 210, 230)
+end)
+
+TabServersBtn.MouseButton1Click:Connect(function()
+    RadarPage.Visible = false
+    ServersPage.Visible = true
+    TabServersBtn.BackgroundColor3 = Color3.fromRGB(0, 140, 255)
+    TabServersBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    TabRadarBtn.BackgroundColor3 = Color3.fromRGB(25, 30, 48)
+    TabRadarBtn.TextColor3 = Color3.fromRGB(200, 210, 230)
+    loadServersList(currentSortMode)
+end)
+
+SortLowBtn.MouseButton1Click:Connect(function()
+    currentSortMode = "Asc"
+    SortLowBtn.BackgroundColor3 = Color3.fromRGB(0, 140, 255)
+    SortLowBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    SortHighBtn.BackgroundColor3 = Color3.fromRGB(25, 30, 48)
+    SortHighBtn.TextColor3 = Color3.fromRGB(200, 210, 230)
+    loadServersList("Asc")
+end)
+
+SortHighBtn.MouseButton1Click:Connect(function()
+    currentSortMode = "Desc"
+    SortHighBtn.BackgroundColor3 = Color3.fromRGB(0, 140, 255)
+    SortHighBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    SortLowBtn.BackgroundColor3 = Color3.fromRGB(25, 30, 48)
+    SortLowBtn.TextColor3 = Color3.fromRGB(200, 210, 230)
+    loadServersList("Desc")
+end)
+
+CloseButton.MouseButton1Click:Connect(function()
+    MainFrame.Visible = false
+    FloatingButton.Visible = true
+end)
+
+FloatingButton.MouseButton1Click:Connect(function()
+    MainFrame.Visible = true
+    FloatingButton.Visible = false
+end)
+
+CloseMenuBtn.MouseButton1Click:Connect(function()
+    ScreenGui:Destroy()
+end)
+
+ManualHopButton.MouseButton1Click:Connect(function()
+    ManualHopButton.Text = "Saltando..."
+    pcall(function()
+        TeleportService:Teleport(PlaceId, LocalPlayer)
+    end)
+end)
+
+FilterButton.MouseButton1Click:Connect(function()
+    if SelectedRarity == "Todas" then
+        SelectedRarity = "OMEGA"
+        FilterButton.Text = "Rareza Actual: [ OMEGA ]"
+        FilterButton.TextColor3 = Color3.fromRGB(255, 85, 255)
+    elseif SelectedRarity == "OMEGA" then
+        SelectedRarity = "Legendaria"
+        FilterButton.Text = "Rareza Actual: [ Legendarias ]"
+        FilterButton.TextColor3 = Color3.fromRGB(255, 215, 0)
+    elseif SelectedRarity == "Legendaria" then
+        SelectedRarity = "Epica"
+        FilterButton.Text = "Rareza Actual: [ Épicas ]"
+        FilterButton.TextColor3 = Color3.fromRGB(100, 200, 255)
+    else
+        SelectedRarity = "Todas"
+        FilterButton.Text = "Rareza Actual: [ Todas ]"
+        FilterButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+    end
+    scanServer()
+end)
+
+task.spawn(function()
+    task.wait(3)
+    scanServer()
+end)

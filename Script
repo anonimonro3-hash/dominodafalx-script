@@ -1,9 +1,10 @@
--- DominoDaFalx | Compacto (Busqueda Global OMEGA/Legendaria/Epica + Catalogo Espanol + Salto de Server + Auto-Queue)
+-- DominoDaFalx | Compacto (Busqueda Global + Auto-Queue + Pestaña Inventario Separada)
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local TeleportService = game:GetService("TeleportService")
 local HttpService = game:GetService("HttpService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 -- Pon aqui tu enlace RAW de GitHub cuando lo subas, por ejemplo:
 -- local GITHUB_RAW_URL = "https://raw.githubusercontent.com/usuario/repo/main/script.lua"
@@ -55,15 +56,8 @@ local function queueScriptOnNextServer()
 		]]
 	end
 
-	local ok = pcall(qot, codeToRun)
-	return ok
+	return pcall(qot, codeToRun) == true
 end
-
-pcall(function()
-	if shared and not shared.DominoDaFalxSource and typeof(getscriptbytecode) == "function" then
-		-- Mantiene compatibilidad si el ejecutor guarda fuente en shared
-	end
-end)
 
 local function getHuman(p)
 	local c = p and p.Character
@@ -332,8 +326,7 @@ local function createWeaponThumbnail(parent, toolInst, pos, size)
 	local box = Instance.new("Frame")
 	box.Position = pos; box.Size = size; box.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
 	box.BorderSizePixel = 0; box.ZIndex = 21; box.Parent = parent
-	local c = Instance.new("UICner")
-	c.Name = "UICorner"; c.CornerRadius = UDim.new(0, 7); c.Parent = box
+	local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 7); c.Parent = box
 	local s = Instance.new("UIStroke"); s.Color = C.Red; s.Thickness = 1.2; s.Parent = box
 
 	local hasParts = false
@@ -475,7 +468,7 @@ side.CanvasSize = UDim2.new(0, 0, 0, 0); side.AutomaticCanvasSize = Enum.Automat
 local sp = Instance.new("UIPadding"); sp.PaddingTop = UDim.new(0, 10); sp.PaddingBottom = UDim.new(0, 10); sp.PaddingLeft = UDim.new(0, 8); sp.PaddingRight = UDim.new(0, 8); sp.Parent = side
 local sl = Instance.new("UIListLayout"); sl.FillDirection = Enum.FillDirection.Vertical; sl.SortOrder = Enum.SortOrder.LayoutOrder; sl.Padding = UDim.new(0, 8); sl.Parent = side
 
-local tabNames = {"Inicio", "Movimiento", "Jugador", "Combate", "Armas", "Busqueda global", "Visuales", "Configuracion"}
+local tabNames = {"Inicio", "Movimiento", "Jugador", "Combate", "Armas", "Inventario", "Busqueda global", "Visuales", "Configuracion"}
 local pages, tabBtns = {}, {}
 local content = Instance.new("Frame"); content.Position = UDim2.new(0, 180, 0, 65); content.Size = UDim2.new(1, -190, 1, -75)
 content.BackgroundColor3 = C.Panel; content.BackgroundTransparency = 0.35; content.BorderSizePixel = 0; content.Active = false; content.ZIndex = 15; content.Parent = main
@@ -502,7 +495,7 @@ local showFovOn, visTransp, rainOn, closed = false, 30, true, false
 local selectedRarity, selectedWeaponName, detectedWeaponsList, weaponFilterIndex = "Todas", "Todas", {"Todas"}, 1
 local globalRankIdx, globalWeaponIdx, globalWeaponsList = 1, 1, {"Todas"}
 local cachedPublicServers = {}
-local scanWeaponsFn, scanGlobalFn, loadServersFn, hopToOtherServerFn, refreshOptionsMenuFn = nil, nil, nil, nil, nil
+local scanWeaponsFn, scanInventoryFn, scanGlobalFn, loadServersFn, hopToOtherServerFn, refreshOptionsMenuFn = nil, nil, nil, nil, nil, nil
 local activeMenuPlayer = nil
 
 local tracerGui = Instance.new("ScreenGui")
@@ -913,6 +906,52 @@ local function collectTools(container, outList)
 	for _, desc in ipairs(container:GetDescendants()) do if desc:IsA("Tool") then table.insert(outList, desc) end end
 end
 
+local function collectOwnArticulosSlots()
+	local results = {}
+	local itemsGui = pGui and pGui:FindFirstChild("Items")
+	local scroll = itemsGui and itemsGui:FindFirstChild("ItemsScrollingFrame", true)
+	if not scroll then return results end
+
+	for _, slot in ipairs(scroll:GetChildren()) do
+		if slot:IsA("GuiObject") or slot:IsA("Frame") then
+			local rawItemName = nil
+			for _, lblInst in ipairs(slot:GetDescendants()) do
+				if lblInst:IsA("TextLabel") and lblInst.Name == "ItemName" then
+					local txt = tostring(lblInst.Text or "")
+					txt = txt:gsub("^%s+", ""):gsub("%s+$", "")
+					if txt ~= "" and txt ~= "Label" then
+						rawItemName = txt
+						break
+					end
+				end
+			end
+			if rawItemName then
+				local countText = ""
+				for _, lblInst in ipairs(slot:GetDescendants()) do
+					if lblInst:IsA("TextLabel") and lblInst.Name == "ItemCount" then
+						local cTxt = tostring(lblInst.Text or "")
+						if cTxt ~= "" then
+							countText = " (" .. cTxt .. ")"
+						end
+						break
+					end
+				end
+				local esName, rar = translateVisualSpanish(rawItemName, nil)
+				table.insert(results, {
+					player = plr,
+					ownerLabel = "Tu Inventario",
+					toolName = esName .. countText,
+					rawName = rawItemName,
+					cleanName = esName,
+					toolInst = nil,
+					rarity = rar,
+				})
+			end
+		end
+	end
+	return results
+end
+
 local function fetchPublicServersList(sortMode)
 	local serversFound = {}
 	pcall(function()
@@ -957,11 +996,11 @@ local function executeServerHop(statusLbl, buttonObj)
 end
 
 p = pages["Armas"]
-sec(p, "ARMAS E ITEMS DE LA SALA", 8)
+sec(p, "ARMAS DE JUGADORES EN MANO / MOCHILA", 8)
 local rarityFilterBtn = btn(p, "Rareza de armas: [ Todas ]", UDim2.new(0, 8, 0, 38), UDim2.new(0.50, -10, 0, 34), C.RedD, 0.1); rarityFilterBtn.TextSize = 11
 local weaponSelectBtn = btn(p, "Armas: [ Todas ]", UDim2.new(0.50, 2, 0, 38), UDim2.new(0.50, -10, 0, 34), C.El, 0.15); weaponSelectBtn.TextSize = 11
 local refreshWeaponsBtn = btn(p, "ESCANEAR AHORA", UDim2.new(0, 8, 0, 78), UDim2.new(1, -16, 0, 28), C.El, 0.15); refreshWeaponsBtn.TextSize = 11
-local weaponSearchStatus = lbl(p, "Escaneando items en la sala...", UDim2.new(0, 8, 0, 110), UDim2.new(1, -16, 0, 20), C.Gray, 12)
+local weaponSearchStatus = lbl(p, "Escaneando armas en la sala...", UDim2.new(0, 8, 0, 110), UDim2.new(1, -16, 0, 20), C.Gray, 12)
 
 local weaponsListFrame = Instance.new("ScrollingFrame"); weaponsListFrame.Position = UDim2.new(0, 8, 0, 134); weaponsListFrame.Size = UDim2.new(1, -16, 0, 250)
 weaponsListFrame.BackgroundColor3 = C.El; weaponsListFrame.BackgroundTransparency = 0.35; weaponsListFrame.BorderSizePixel = 0; weaponsListFrame.ScrollBarThickness = 4
@@ -975,6 +1014,7 @@ scanWeaponsFn = function()
 	activeMenuPlayer = nil
 	for _, child in ipairs(weaponsListFrame:GetChildren()) do if child:IsA("Frame") then pcall(function() child:Destroy() end) end end
 	local allItems, uniqueSet, uniqueNames = {}, {}, {"Todas"}
+
 	for _, otherPlr in ipairs(Players:GetPlayers()) do
 		if otherPlr ~= plr then
 			local found = {}
@@ -986,6 +1026,7 @@ scanWeaponsFn = function()
 			end
 		end
 	end
+
 	detectedWeaponsList = uniqueNames
 	local exists = false
 	for idx, wName in ipairs(detectedWeaponsList) do if wName == selectedWeaponName then weaponFilterIndex = idx; exists = true; break end end
@@ -999,9 +1040,9 @@ scanWeaponsFn = function()
 		end
 	end
 	if #filtered == 0 then
-		setStatusText(weaponSearchStatus, string.format("Sin items (Rareza: %s | Arma: %s).", selectedRarity, selectedWeaponName), C.Red); return
+		setStatusText(weaponSearchStatus, string.format("Sin armas (Rareza: %s | Arma: %s).", selectedRarity, selectedWeaponName), C.Red); return
 	end
-	setStatusText(weaponSearchStatus, string.format("Items: %d | Rareza: %s | Arma: %s", #filtered, selectedRarity, selectedWeaponName), C.Green)
+	setStatusText(weaponSearchStatus, string.format("Armas: %d | Rareza: %s | Arma: %s", #filtered, selectedRarity, selectedWeaponName), C.Green)
 	for idx, entry in ipairs(filtered) do
 		local row = Instance.new("Frame"); row.Size = UDim2.new(1, 0, 0, 58); row.BackgroundColor3 = C.Panel; row.BackgroundTransparency = 0.2; row.BorderSizePixel = 0; row.LayoutOrder = idx; row.ZIndex = 20; row.Parent = weaponsListFrame; round(row, 6)
 		createWeaponThumbnail(row, entry.toolInst, UDim2.new(0, 6, 0.5, -24), UDim2.fromOffset(48, 48))
@@ -1025,6 +1066,51 @@ weaponSelectBtn.MouseButton1Click:Connect(function()
 	weaponSelectBtn.Text = "Armas: [ " .. tostring(selectedWeaponName) .. " ]"; scanWeaponsFn()
 end)
 refreshWeaponsBtn.MouseButton1Click:Connect(function() scanWeaponsFn() end)
+
+p = pages["Inventario"]
+sec(p, "INVENTARIO (SLOTS DE ARTICULOS)", 8)
+lbl(p, "Separado de 'Armas' para no confundir tu inventario con lo que otros tienen en mano.", UDim2.new(0, 8, 0, 34), UDim2.new(1, -16, 0, 20), C.Gray, 11)
+local refreshInvBtn = btn(p, "ACTUALIZAR INVENTARIO", UDim2.new(0, 8, 0, 60), UDim2.new(1, -16, 0, 30), C.RedD, 0.1)
+refreshInvBtn.TextSize = 11
+local invStatusLbl = lbl(p, "Esperando lectura de inventario...", UDim2.new(0, 8, 0, 96), UDim2.new(1, -16, 0, 20), C.Gray, 12)
+
+local invListFrame = Instance.new("ScrollingFrame"); invListFrame.Position = UDim2.new(0, 8, 0, 122); invListFrame.Size = UDim2.new(1, -16, 0, 262)
+invListFrame.BackgroundColor3 = C.El; invListFrame.BackgroundTransparency = 0.35; invListFrame.BorderSizePixel = 0; invListFrame.ScrollBarThickness = 4
+invListFrame.CanvasSize = UDim2.new(0, 0, 0, 0); invListFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y; invListFrame.Active = true; invListFrame.ZIndex = 19; invListFrame.Parent = p
+round(invListFrame, 8); border(invListFrame, C.RedD, 1)
+local iLayout = Instance.new("UIListLayout"); iLayout.SortOrder = Enum.SortOrder.LayoutOrder; iLayout.Padding = UDim.new(0, 6); iLayout.Parent = invListFrame
+local iPad = Instance.new("UIPadding"); iPad.PaddingTop = UDim.new(0, 6); iPad.PaddingBottom = UDim.new(0, 6); iPad.PaddingLeft = UDim.new(0, 6); iPad.PaddingRight = UDim.new(0, 6); iPad.Parent = invListFrame
+
+scanInventoryFn = function()
+	for _, child in ipairs(invListFrame:GetChildren()) do
+		if child:IsA("Frame") then pcall(function() child:Destroy() end) end
+	end
+	local items = collectOwnArticulosSlots()
+	if #items == 0 then
+		setStatusText(invStatusLbl, "No se detectaron slots con nombre en Articulos.", C.Gray)
+		return
+	end
+	setStatusText(invStatusLbl, string.format("Items en Inventario: %d", #items), C.Green)
+	for idx, entry in ipairs(items) do
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, 0, 0, 44)
+		row.BackgroundColor3 = C.Panel
+		row.BackgroundTransparency = 0.2
+		row.BorderSizePixel = 0
+		row.LayoutOrder = idx
+		row.ZIndex = 20
+		row.Parent = invListFrame
+		round(row, 6)
+
+		local labelText = string.format("[%s] %s", entry.rarity, entry.toolName)
+		if entry.rawName and entry.rawName:lower() ~= entry.cleanName:lower() then
+			labelText = labelText .. "  (" .. entry.rawName .. ")"
+		end
+		lbl(row, labelText, UDim2.new(0, 12, 0, 0), UDim2.new(1, -24, 1, 0), RARITY_COLORS[entry.rarity] or C.White, 12)
+	end
+end
+
+refreshInvBtn.MouseButton1Click:Connect(function() scanInventoryFn() end)
 
 p = pages["Busqueda global"]
 sec(p, "BUSQUEDA GLOBAL (OMEGA / LEGENDARIA / EPICA)", 8)
@@ -1146,7 +1232,7 @@ scanGlobalFn = function()
 		return
 	end
 
-	setStatusText(globalStatusLbl, string.format("Encontrados en server: %d | Rango: %s | Arma: %s", #matches, rk, wSel), C.Green)
+	setStatusText(globalStatusLbl, string.format("Encontrados: %d | Rango: %s | Arma: %s", #matches, rk, wSel), C.Green)
 	for idx, entry in ipairs(matches) do
 		local row = Instance.new("Frame"); row.Size = UDim2.new(1, 0, 0, 58); row.BackgroundColor3 = C.Panel; row.BackgroundTransparency = 0.2; row.BorderSizePixel = 0; row.LayoutOrder = idx; row.ZIndex = 20; row.Parent = globalResultsFrame; round(row, 6)
 		createWeaponThumbnail(row, entry.toolInst, UDim2.new(0, 6, 0.5, -24), UDim2.fromOffset(48, 48))
@@ -1176,6 +1262,22 @@ end)
 
 globalHopBtn.MouseButton1Click:Connect(function()
 	executeServerHop(globalStatusLbl, globalHopBtn)
+end)
+
+pcall(function()
+	local remotesFolder = ReplicatedStorage:FindFirstChild("Remotes")
+	local sendRemote = remotesFolder and remotesFolder:FindFirstChild("Send")
+	if sendRemote and sendRemote:IsA("RemoteEvent") then
+		sendRemote.OnClientEvent:Connect(function(kind, channel)
+			if closed then return end
+			if kind == "data" and channel == "items" then
+				task.delay(0.15, function()
+					if closed then return end
+					if pages["Inventario"].Visible and scanInventoryFn then scanInventoryFn() end
+				end)
+			end
+		end)
+	end
 end)
 
 p = pages["Visuales"]
@@ -1255,6 +1357,7 @@ local function setTab(name)
 	for k, v in pairs(pages) do v.Visible = (k == name) end
 	for k, b in pairs(tabBtns) do b.BackgroundColor3 = (k == name) and C.RedD or C.El end
 	if name == "Armas" and scanWeaponsFn then scanWeaponsFn()
+	elseif name == "Inventario" and scanInventoryFn then scanInventoryFn()
 	elseif name == "Busqueda global" and scanGlobalFn then scanGlobalFn()
 	elseif name == "Configuracion" and loadServersFn then loadServersFn(currentSortMode) end
 end

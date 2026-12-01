@@ -1,385 +1,695 @@
--- DominoDaFalx | Solara Script
+-- DominoDaFalx | Compacto (Busqueda Global OMEGA/Legendaria/Epica + Catalogo Espanol + Salto de Server)
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
 
 local plr = Players.LocalPlayer
 local pGui = plr:WaitForChild("PlayerGui")
+local PlaceId, JobId = game.PlaceId, game.JobId
 
 local old = pGui:FindFirstChild("DominoDaFalxGui")
 if old then pcall(function() old:Destroy() end) end
+local oldTracer = pGui:FindFirstChild("DominoTracerGui")
+if oldTracer then pcall(function() oldTracer:Destroy() end) end
+
+local MAX_LINE_DISTANCE = 400
 
 local function getHuman(p)
-    local c = p and p.Character
-    if not c or not c.Parent then return nil end
-    local h = c:FindFirstChildOfClass("Humanoid")
-    if not h or h.Health <= 0 then return nil end
-    local r = c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso") or c:FindFirstChild("UpperTorso") or c:FindFirstChild("Head")
-    if not r or not r:IsA("BasePart") then return nil end
-    local hd = c:FindFirstChild("Head")
-    local torso = c:FindFirstChild("UpperTorso") or c:FindFirstChild("Torso") or r
-    local foot = c:FindFirstChild("LeftFoot") or c:FindFirstChild("RightFoot") or c:FindFirstChild("Left Leg") or c:FindFirstChild("Right Leg")
-    return {
-        plr = p,
-        char = c,
-        hum = h,
-        root = r,
-        head = (hd and hd:IsA("BasePart")) and hd or r,
-        chest = (torso and torso:IsA("BasePart")) and torso or r,
-        foot = (foot and foot:IsA("BasePart")) and foot or nil
-    }
+	local c = p and p.Character
+	if not c or not c.Parent then return nil end
+	local h = c:FindFirstChildOfClass("Humanoid")
+	if not h or h.Health <= 0 then return nil end
+	local r = c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso") or c:FindFirstChild("UpperTorso") or c:FindFirstChild("Head")
+	if not r or not r:IsA("BasePart") then return nil end
+	local hd = c:FindFirstChild("Head")
+	local torso = c:FindFirstChild("UpperTorso") or c:FindFirstChild("Torso") or r
+	local foot = c:FindFirstChild("LeftFoot") or c:FindFirstChild("RightFoot") or c:FindFirstChild("Left Leg") or c:FindFirstChild("Right Leg")
+	return {
+		plr = p, char = c, hum = h, root = r,
+		head = (hd and hd:IsA("BasePart")) and hd or r,
+		chest = (torso and torso:IsA("BasePart")) and torso or r,
+		foot = (foot and foot:IsA("BasePart")) and foot or nil
+	}
 end
 
-local function getAimPosition(hd, partName)
-    if not hd or not hd.root or not hd.root.Parent then return nil end
-    if partName == "Cabeza" then
-        if hd.head and hd.head.Parent then
-            return hd.head.Position
-        end
-        return hd.root.Position + Vector3.new(0, 1.5, 0)
-    elseif partName == "Pies" then
-        if hd.foot and hd.foot.Parent then
-            return hd.foot.Position - Vector3.new(0, 0.4, 0)
-        end
-        return hd.root.Position - Vector3.new(0, 2.6, 0)
-    else
-        if hd.chest and hd.chest.Parent then
-            return hd.chest.Position
-        end
-        return hd.root.Position
-    end
+local function getAimPartInstance(hd, partName)
+	if not hd or not hd.root or not hd.root.Parent then return nil end
+	if partName == "Cabeza" then return (hd.head and hd.head.Parent) and hd.head or hd.root end
+	if partName == "Pies" then return (hd.foot and hd.foot.Parent) and hd.foot or hd.root end
+	return (hd.chest and hd.chest.Parent) and hd.chest or hd.root
 end
 
 local C = {
-    Bg = Color3.fromRGB(8, 8, 11), Side = Color3.fromRGB(12, 12, 16), Panel = Color3.fromRGB(17, 17, 21),
-    El = Color3.fromRGB(27, 27, 32), Red = Color3.fromRGB(235, 35, 45), RedD = Color3.fromRGB(130, 22, 30),
-    White = Color3.fromRGB(240, 240, 240), Gray = Color3.fromRGB(155, 160, 165), Green = Color3.fromRGB(0, 220, 100),
-    M1 = Color3.fromRGB(90, 255, 145), M2 = Color3.fromRGB(0, 175, 75)
+	Bg = Color3.fromRGB(8, 8, 11), Side = Color3.fromRGB(12, 12, 16), Panel = Color3.fromRGB(17, 17, 21),
+	El = Color3.fromRGB(27, 27, 32), Red = Color3.fromRGB(235, 35, 45), RedD = Color3.fromRGB(130, 22, 30),
+	Gold = Color3.fromRGB(255, 215, 0), GoldD = Color3.fromRGB(145, 115, 10),
+	White = Color3.fromRGB(240, 240, 240), Gray = Color3.fromRGB(155, 160, 165), Green = Color3.fromRGB(0, 220, 100),
+	M1 = Color3.fromRGB(90, 255, 145), M2 = Color3.fromRGB(0, 175, 75)
+}
+local COLORS = {
+	Celeste = Color3.fromRGB(0, 195, 255), Verde = Color3.fromRGB(0, 220, 100), Rojo = Color3.fromRGB(245, 45, 55),
+	Azul = Color3.fromRGB(60, 130, 255), Morado = Color3.fromRGB(175, 75, 255), Blanco = Color3.fromRGB(245, 245, 245),
+	Amarillo = Color3.fromRGB(255, 215, 40)
+}
+local RARITY_COLORS = {
+	OMEGA = Color3.fromRGB(255, 85, 255), Legendaria = Color3.fromRGB(255, 215, 0),
+	Epica = Color3.fromRGB(100, 200, 255), Comun = Color3.fromRGB(210, 215, 225)
 }
 
-local COLORS = {
-    Celeste = Color3.fromRGB(0, 195, 255), Verde = Color3.fromRGB(0, 220, 100), Rojo = Color3.fromRGB(245, 45, 55),
-    Azul = Color3.fromRGB(60, 130, 255), Morado = Color3.fromRGB(175, 75, 255), Blanco = Color3.fromRGB(245, 245, 245),
-    Amarillo = Color3.fromRGB(255, 215, 40)
+local GLOBAL_RANKS = {"Todo", "OMEGA", "Legendaria", "Epica"}
+
+local FULL_SPANISH_WEAPON_CATALOG = {
+	{es = "Francotirador", rar = "OMEGA"},
+	{es = "Francotirador AWP", rar = "OMEGA"},
+	{es = "Ametralladora M249", rar = "OMEGA"},
+	{es = "Revolver Anaconda", rar = "OMEGA"},
+	{es = "Arma OMEGA", rar = "OMEGA"},
+	{es = "Lanzagranadas", rar = "Legendaria"},
+	{es = "Lanzacohetes", rar = "Legendaria"},
+	{es = "Lanzacohetes RPG", rar = "Legendaria"},
+	{es = "Rifle AK-47", rar = "Legendaria"},
+	{es = "Rifle M4A1", rar = "Legendaria"},
+	{es = "Rifle M16", rar = "Legendaria"},
+	{es = "Rifle AUG", rar = "Legendaria"},
+	{es = "Subfusil MP5", rar = "Legendaria"},
+	{es = "Escopeta Remington", rar = "Legendaria"},
+	{es = "Ballesta", rar = "Legendaria"},
+	{es = "Katana", rar = "Legendaria"},
+	{es = "Cuchillo tactico", rar = "Legendaria"},
+	{es = "Pala oxidada", rar = "Legendaria"},
+	{es = "Pala", rar = "Legendaria"},
+	{es = "Hacha", rar = "Legendaria"},
+	{es = "Calabaza explosiva", rar = "Legendaria"},
+	{es = "Cana de pescar definitiva", rar = "Legendaria"},
+	{es = "Escopeta doble canon", rar = "Epica"},
+	{es = "Escopeta", rar = "Epica"},
+	{es = "Rifle", rar = "Epica"},
+	{es = "Subfusil", rar = "Epica"},
+	{es = "Subfusil Draco", rar = "Epica"},
+	{es = "Subfusil Escorpion", rar = "Epica"},
+	{es = "Subfusil Uzi", rar = "Epica"},
+	{es = "Revolver Python", rar = "Epica"},
+	{es = "Lanzallamas", rar = "Epica"},
+	{es = "Granada", rar = "Epica"},
+	{es = "Cuchillo de combate", rar = "Epica"},
+	{es = "Machete", rar = "Epica"},
+	{es = "Espada", rar = "Epica"},
+	{es = "Cana de pescar avanzada", rar = "Epica"},
+	{es = "Cana de pescar profesional", rar = "Epica"}
 }
+
+local ExactPhraseMap = {
+	["ultimate fishing rod"] = {es = "Cana de pescar definitiva", rar = "Legendaria"},
+	["advanced fishing rod"] = {es = "Cana de pescar avanzada", rar = "Epica"},
+	["pro fishing rod"] = {es = "Cana de pescar profesional", rar = "Epica"},
+	["basic fishing rod"] = {es = "Cana de pescar basica", rar = "Comun"},
+	["fishing rod"] = {es = "Cana de pescar", rar = "Comun"},
+	["grenade launcher"] = {es = "Lanzagranadas", rar = "Legendaria"},
+	["rocket launcher"] = {es = "Lanzacohetes", rar = "Legendaria"},
+	["double barrel"] = {es = "Escopeta doble canon", rar = "Epica"},
+	["combat knife"] = {es = "Cuchillo de combate", rar = "Epica"},
+	["tactical knife"] = {es = "Cuchillo tactico", rar = "Legendaria"},
+	["rusty shovel"] = {es = "Pala oxidada", rar = "Legendaria"},
+	["barbed bat"] = {es = "Bate con puas", rar = "Comun"},
+	["baseball bat"] = {es = "Bate de beisbol", rar = "Comun"},
+	["first aid kit"] = {es = "Botiquin", rar = "Comun"},
+	["first aid"] = {es = "Botiquin", rar = "Comun"},
+	["medkit"] = {es = "Botiquin", rar = "Comun"},
+	["bandage"] = {es = "Venda", rar = "Comun"},
+	["sniper"] = {es = "Francotirador", rar = "OMEGA"},
+	["awp"] = {es = "Francotirador AWP", rar = "OMEGA"},
+	["m249"] = {es = "Ametralladora M249", rar = "OMEGA"},
+	["anaconda"] = {es = "Revolver Anaconda", rar = "OMEGA"},
+	["omega"] = {es = "Arma OMEGA", rar = "OMEGA"},
+	["ak-47"] = {es = "Rifle AK-47", rar = "Legendaria"},
+	["ak47"] = {es = "Rifle AK-47", rar = "Legendaria"},
+	["m4a1"] = {es = "Rifle M4A1", rar = "Legendaria"},
+	["m16"] = {es = "Rifle M16", rar = "Legendaria"},
+	["mp5"] = {es = "Subfusil MP5", rar = "Legendaria"},
+	["aug"] = {es = "Rifle AUG", rar = "Legendaria"},
+	["rpg"] = {es = "Lanzacohetes RPG", rar = "Legendaria"},
+	["remington"] = {es = "Escopeta Remington", rar = "Legendaria"},
+	["crossbow"] = {es = "Ballesta", rar = "Legendaria"},
+	["pumpkin"] = {es = "Calabaza explosiva", rar = "Legendaria"},
+	["shovel"] = {es = "Pala", rar = "Legendaria"},
+	["axe"] = {es = "Hacha", rar = "Legendaria"},
+	["draco"] = {es = "Subfusil Draco", rar = "Epica"},
+	["scorpion"] = {es = "Subfusil Escorpion", rar = "Epica"},
+	["shotgun"] = {es = "Escopeta", rar = "Epica"},
+	["python"] = {es = "Revolver Python", rar = "Epica"},
+	["flamethrower"] = {es = "Lanzallamas", rar = "Epica"},
+	["machete"] = {es = "Machete", rar = "Epica"},
+	["grenade"] = {es = "Granada", rar = "Epica"},
+	["glock"] = {es = "Pistola Glock", rar = "Comun"},
+	["pistol"] = {es = "Pistola", rar = "Comun"},
+	["revolver"] = {es = "Revolver", rar = "Comun"},
+	["rifle"] = {es = "Rifle", rar = "Epica"},
+	["smg"] = {es = "Subfusil", rar = "Epica"},
+	["uzi"] = {es = "Subfusil Uzi", rar = "Epica"},
+	["knife"] = {es = "Cuchillo", rar = "Comun"},
+	["sword"] = {es = "Espada", rar = "Epica"},
+	["katana"] = {es = "Katana", rar = "Legendaria"},
+	["bat"] = {es = "Bate", rar = "Comun"},
+	["crowbar"] = {es = "Palanca", rar = "Comun"},
+	["pipe"] = {es = "Tuberia", rar = "Comun"},
+	["hammer"] = {es = "Martillo", rar = "Comun"},
+	["pickaxe"] = {es = "Pico", rar = "Comun"},
+	["rock"] = {es = "Piedra", rar = "Comun"},
+	["stone"] = {es = "Piedra", rar = "Comun"},
+	["fist"] = {es = "Punos", rar = "Comun"},
+	["fists"] = {es = "Punos", rar = "Comun"},
+	["gun"] = {es = "Arma de fuego", rar = "Comun"},
+	["melee"] = {es = "Arma cuerpo a cuerpo", rar = "Comun"},
+	["heal"] = {es = "Curacion", rar = "Comun"},
+	["rod"] = {es = "Cana", rar = "Comun"},
+	["fish"] = {es = "Pescado", rar = "Comun"},
+	["bait"] = {es = "Carnada", rar = "Comun"}
+}
+
+local WordTranslations = {
+	["ultimate"] = "definitiva", ["advanced"] = "avanzada", ["pro"] = "profesional",
+	["basic"] = "basica", ["super"] = "super", ["mega"] = "mega", ["mini"] = "mini",
+	["fishing"] = "de pescar", ["rod"] = "cana", ["barbed"] = "con puas",
+	["rusty"] = "oxidada", ["tactical"] = "tactico", ["combat"] = "de combate",
+	["heavy"] = "pesada", ["golden"] = "dorada", ["gold"] = "dorada",
+	["double"] = "doble", ["barrel"] = "canon", ["launcher"] = "lanzador",
+	["grenade"] = "granada", ["rocket"] = "cohete", ["sniper"] = "francotirador",
+	["shotgun"] = "escopeta", ["pistol"] = "pistola", ["rifle"] = "rifle",
+	["knife"] = "cuchillo", ["bat"] = "bate", ["rock"] = "piedra",
+	["stone"] = "piedra", ["bandage"] = "venda", ["kit"] = "botiquin",
+	["first"] = "primeros", ["aid"] = "auxilios", ["axe"] = "hacha",
+	["shovel"] = "pala", ["sword"] = "espada", ["hammer"] = "martillo",
+	["gun"] = "pistola", ["melee"] = "cuerpo a cuerpo", ["heal"] = "curacion",
+	["water"] = "agua", ["key"] = "llave", ["card"] = "tarjeta", ["box"] = "caja"
+}
+
+local function inferCategoryFromTool(tool, rawText)
+	local l = tostring(rawText or ""):lower()
+	if tool and tool.Parent then
+		for _, desc in ipairs(tool:GetDescendants()) do
+			local dl = tostring(desc.Name or ""):lower()
+			if dl:find("barrel") or dl:find("muzzle") or dl:find("bullet") or dl:find("ammo") or dl:find("slide") or dl:find("trigger") then
+				return "Pistola / Arma"
+			elseif dl:find("blade") or dl:find("edge") or dl:find("bat") or dl:find("club") then
+				return "Arma blanca"
+			elseif dl:find("line") or dl:find("hook") or dl:find("bobber") or dl:find("reel") then
+				return "Cana de pescar"
+			end
+		end
+	end
+	if l:find("gun") or l:find("pistol") or l:find("shoot") then return "Pistola / Arma" end
+	if l:find("melee") or l:find("knife") or l:find("sword") then return "Arma blanca" end
+	if l:find("fish") or l:find("rod") then return "Cana de pescar" end
+	return "Item"
+end
+
+local function translateVisualSpanish(rawName, toolInst)
+	local s = tostring(rawName or "Item"):gsub("_", " "):gsub("%-", " "):gsub("^%s+", ""):gsub("%s+$", "")
+	local l = s:lower()
+
+	if ExactPhraseMap[l] then
+		return ExactPhraseMap[l].es, ExactPhraseMap[l].rar
+	end
+
+	for phrase, info in pairs(ExactPhraseMap) do
+		if #phrase >= 4 and l:find(phrase, 1, true) then
+			return info.es, info.rar
+		end
+	end
+
+	if s == "" or s:match("^%d+$") or #s <= 2 then
+		local cat = inferCategoryFromTool(toolInst, s)
+		local tag = (s ~= "") and (" [ID " .. s .. "]") or ""
+		return cat .. tag, "Comun"
+	end
+
+	local words = {}
+	for w in s:gmatch("%S+") do
+		local lw = w:lower()
+		if lw:match("^%d+$") then
+			table.insert(words, "#" .. lw)
+		else
+			table.insert(words, WordTranslations[lw] or w)
+		end
+	end
+
+	local joined = table.concat(words, " ")
+	joined = joined:gsub("^cana de pescar", "Cana de pescar"):gsub("^cana ", "Cana ")
+	if #joined > 0 then
+		joined = joined:sub(1, 1):upper() .. joined:sub(2)
+	end
+
+	local rar = "Comun"
+	for phrase, info in pairs(ExactPhraseMap) do
+		if #phrase >= 3 and joined:lower():find(phrase, 1, true) then
+			rar = info.rar
+			break
+		end
+	end
+	return joined, rar
+end
+
+local function getFriendlyToolInfo(tool)
+	if not tool then return "Desconocido", "Comun" end
+	local rawName = tostring(tool.Name or "Item")
+	local specificName = nil
+	local keys = {"WeaponName", "DisplayName", "ItemName", "Title", "GunName", "RealName", "Weapon", "Type"}
+	for _, k in ipairs(keys) do
+		local ok, attr = pcall(function() return tool:GetAttribute(k) end)
+		if ok and type(attr) == "string" and attr ~= "" then
+			specificName = attr; break
+		end
+		local sv = tool:FindFirstChild(k, true)
+		if sv and sv:IsA("StringValue") and sv.Value ~= "" then
+			specificName = sv.Value; break
+		end
+	end
+	if not specificName and tool:IsA("Tool") and tool.ToolTip ~= "" then
+		specificName = tool.ToolTip
+	end
+
+	local candidate = specificName or rawName
+	local esName, rarity = translateVisualSpanish(candidate, tool)
+	if rarity == "Comun" and specificName and specificName ~= rawName then
+		local _, r2 = translateVisualSpanish(rawName, tool)
+		if r2 ~= "Comun" then rarity = r2 end
+	end
+	return esName, rarity
+end
+
+local function createWeaponThumbnail(parent, toolInst, pos, size)
+	local box = Instance.new("Frame")
+	box.Position = pos; box.Size = size; box.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
+	box.BorderSizePixel = 0; box.ZIndex = 21; box.Parent = parent
+	local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 7); c.Parent = box
+	local s = Instance.new("UIStroke"); s.Color = C.Red; s.Thickness = 1.2; s.Parent = box
+
+	local hasParts = false
+	if toolInst and toolInst.Parent then
+		local vp = Instance.new("ViewportFrame")
+		vp.Size = UDim2.fromScale(1, 1); vp.BackgroundTransparency = 1; vp.BorderSizePixel = 0; vp.ZIndex = 22; vp.Parent = box
+		local wm = Instance.new("WorldModel"); wm.Parent = vp
+		local mdl = Instance.new("Model"); mdl.Parent = wm
+
+		for _, desc in ipairs(toolInst:GetDescendants()) do
+			if desc:IsA("BasePart") then
+				local ok, cl = pcall(function() return desc:Clone() end)
+				if ok and cl then
+					cl.Anchored = true; cl.CanCollide = false
+					for _, sub in ipairs(cl:GetChildren()) do
+						if sub:IsA("JointInstance") or sub:IsA("Script") or sub:IsA("LocalScript") or sub:IsA("Sound") then
+							sub:Destroy()
+						end
+					end
+					cl.Parent = mdl
+					hasParts = true
+				end
+			end
+		end
+
+		if hasParts then
+			local cf, sz = mdl:GetBoundingBox()
+			local maxDim = math.max(sz.X, sz.Y, sz.Z, 0.5)
+			local cam = Instance.new("Camera")
+			cam.FieldOfView = 42
+			cam.CFrame = CFrame.lookAt(cf.Position + Vector3.new(maxDim * 1.05, maxDim * 0.4, maxDim * 1.05), cf.Position)
+			cam.Parent = vp
+			vp.CurrentCamera = cam
+		else
+			vp:Destroy()
+		end
+	end
+
+	if not hasParts then
+		local img = Instance.new("ImageLabel")
+		img.Size = UDim2.fromScale(0.88, 0.88); img.Position = UDim2.fromScale(0.06, 0.06)
+		img.BackgroundTransparency = 1; img.ScaleType = Enum.ScaleType.Fit; img.ZIndex = 22
+		local tex = (toolInst and toolInst:IsA("Tool") and toolInst.TextureId ~= "") and toolInst.TextureId or "rbxassetid://6023426915"
+		img.Image = tex; img.Parent = box
+	end
+	return box
+end
 
 local gui = Instance.new("ScreenGui")
-gui.Name = "DominoDaFalxGui"
-gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
-gui.DisplayOrder = 9999
-gui.Parent = pGui
+gui.Name = "DominoDaFalxGui"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true
+gui.DisplayOrder = 999; gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; gui.Parent = pGui
 
-local fovFrame = Instance.new("Frame")
-fovFrame.Name = "FovCircle"
-fovFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-fovFrame.Position = UDim2.fromScale(0.5, 0.5)
-fovFrame.Size = UDim2.fromOffset(340, 340)
-fovFrame.BackgroundTransparency = 1
-fovFrame.BorderSizePixel = 0
-fovFrame.Visible = false
-fovFrame.ZIndex = 5
-fovFrame.Parent = gui
-
-local fovCorner = Instance.new("UICorner")
-fovCorner.CornerRadius = UDim.new(1, 0)
-fovCorner.Parent = fovFrame
-
-local fovStroke = Instance.new("UIStroke")
-fovStroke.Color = C.Red
-fovStroke.Thickness = 1.6
-fovStroke.Transparency = 0.25
-fovStroke.Parent = fovFrame
-
-local function round(o, r)
-    local u = Instance.new("UICorner")
-    u.CornerRadius = UDim.new(0, r or 8)
-    u.Parent = o
-end
-
-local function border(o, col, t)
-    local s = Instance.new("UIStroke")
-    s.Color = col or C.Red
-    s.Thickness = t or 1
-    s.Parent = o
-end
-
+local function round(o, r) local u = Instance.new("UICorner"); u.CornerRadius = UDim.new(0, r or 8); u.Parent = o end
+local function border(o, col, t) local s = Instance.new("UIStroke"); s.Color = col or C.Red; s.Thickness = t or 1; s.Parent = o end
 local function lbl(parent, text, pos, size, col, ts)
-    local l = Instance.new("TextLabel")
-    l.BackgroundTransparency = 1; l.Position = pos; l.Size = size; l.Text = text
-    l.TextColor3 = col or C.White; l.Font = Enum.Font.Gotham; l.TextSize = ts or 13
-    l.TextXAlignment = Enum.TextXAlignment.Left; l.ZIndex = 15; l.Parent = parent
-    return l
+	local l = Instance.new("TextLabel"); l.BackgroundTransparency = 1; l.Position = pos; l.Size = size; l.Text = text
+	l.TextColor3 = col or C.White; l.Font = Enum.Font.Gotham; l.TextSize = ts or 13
+	l.TextXAlignment = Enum.TextXAlignment.Left; l.Active = false; l.ZIndex = 20; l.Parent = parent; return l
 end
-
 local function btn(parent, text, pos, size, col, tr)
-    local b = Instance.new("TextButton")
-    b.Position = pos; b.Size = size; b.BackgroundColor3 = col or C.El
-    b.BackgroundTransparency = tr or 0.35; b.BorderSizePixel = 0; b.Text = text
-    b.TextColor3 = C.White; b.Font = Enum.Font.GothamBold; b.TextSize = 13
-    b.AutoButtonColor = false; b.ZIndex = 15; b.Parent = parent
-    round(b, 7)
-    return b
+	local b = Instance.new("TextButton"); b.Position = pos; b.Size = size; b.BackgroundColor3 = col or C.El
+	b.BackgroundTransparency = tr or 0.2; b.BorderSizePixel = 0; b.Text = text; b.TextColor3 = C.White
+	b.Font = Enum.Font.GothamBold; b.TextSize = 13; b.AutoButtonColor = false; b.Active = true; b.ZIndex = 22; b.Parent = parent
+	round(b, 7); return b
 end
-
-local function sec(parent, text, y)
-    lbl(parent, text, UDim2.new(0, 8, 0, y), UDim2.new(1, -16, 0, 22), C.Red, 14)
-end
-
+local function sec(parent, text, y) lbl(parent, text, UDim2.new(0, 8, 0, y), UDim2.new(1, -16, 0, 22), C.Red, 14) end
 local function tog(parent, text, y, def, cb)
-    local f = Instance.new("Frame")
-    f.Position = UDim2.new(0, 8, 0, y); f.Size = UDim2.new(1, -16, 0, 38)
-    f.BackgroundColor3 = C.El; f.BackgroundTransparency = 0.35; f.BorderSizePixel = 0; f.ZIndex = 14; f.Parent = parent
-    round(f, 7)
-    lbl(f, text, UDim2.new(0, 12, 0, 0), UDim2.new(0.7, 0, 1, 0), C.White, 13)
-    local state = def == true
-    local sw = btn(f, state and "ON" or "OFF", UDim2.new(1, -64, 0.5, -12), UDim2.new(0, 54, 0, 24), state and C.Red or C.RedD, 0.15)
-    sw.MouseButton1Click:Connect(function()
-        state = not state; sw.Text = state and "ON" or "OFF"; sw.BackgroundColor3 = state and C.Red or C.RedD
-        if cb then pcall(cb, state) end
-    end)
-    return f
+	local f = Instance.new("Frame"); f.Position = UDim2.new(0, 8, 0, y); f.Size = UDim2.new(1, -16, 0, 38)
+	f.BackgroundColor3 = C.El; f.BackgroundTransparency = 0.25; f.BorderSizePixel = 0; f.Active = false; f.ZIndex = 19; f.Parent = parent; round(f, 7)
+	lbl(f, text, UDim2.new(0, 12, 0, 0), UDim2.new(0.7, 0, 1, 0), C.White, 13)
+	local state = def == true
+	local sw = btn(f, state and "ON" or "OFF", UDim2.new(1, -64, 0.5, -12), UDim2.new(0, 54, 0, 24), state and C.Red or C.RedD, 0.1)
+	sw.MouseButton1Click:Connect(function() state = not state; sw.Text = state and "ON" or "OFF"; sw.BackgroundColor3 = state and C.Red or C.RedD; if cb then pcall(cb, state) end end)
+	return f
 end
 
 local dragSlider = nil
 local function sld(parent, text, y, minV, maxV, initV, cb)
-    local f = Instance.new("Frame")
-    f.Position = UDim2.new(0, 8, 0, y); f.Size = UDim2.new(1, -16, 0, 62)
-    f.BackgroundColor3 = C.El; f.BackgroundTransparency = 0.35; f.BorderSizePixel = 0; f.ZIndex = 14; f.Parent = parent
-    round(f, 7)
-    local val = math.clamp(initV or minV, minV, maxV)
-    lbl(f, text, UDim2.new(0, 12, 0, 5), UDim2.new(0.7, 0, 0, 20), C.White, 13)
-    local num = lbl(f, tostring(val), UDim2.new(1, -55, 0, 5), UDim2.new(0, 43, 0, 20), C.Red, 13)
-    num.TextXAlignment = Enum.TextXAlignment.Right
-    local bar = Instance.new("TextButton")
-    bar.Text = ""; bar.AutoButtonColor = false; bar.Position = UDim2.new(0, 12, 0, 38); bar.Size = UDim2.new(1, -24, 0, 10)
-    bar.BackgroundColor3 = Color3.fromRGB(55, 55, 60); bar.BackgroundTransparency = 0.25; bar.BorderSizePixel = 0; bar.ZIndex = 15; bar.Parent = f
-    round(bar, 5)
-    local fill = Instance.new("Frame")
-    fill.Size = UDim2.new((val - minV) / math.max(maxV - minV, 1), 0, 1, 0)
-    fill.BackgroundColor3 = C.Red; fill.BorderSizePixel = 0; fill.ZIndex = 16; fill.Parent = bar
-    round(fill, 5)
-    local function setX(ax)
-        local r = math.clamp((ax - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1), 0, 1)
-        val = math.floor(minV + (maxV - minV) * r + 0.5)
-        num.Text = tostring(val); fill.Size = UDim2.new((val - minV) / math.max(maxV - minV, 1), 0, 1, 0)
-        if cb then pcall(cb, val) end
-    end
-    bar.InputBegan:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragSlider = setX; setX(inp.Position.X) end
-    end)
-    return f
+	local f = Instance.new("Frame"); f.Position = UDim2.new(0, 8, 0, y); f.Size = UDim2.new(1, -16, 0, 62)
+	f.BackgroundColor3 = C.El; f.BackgroundTransparency = 0.25; f.BorderSizePixel = 0; f.Active = false; f.ZIndex = 19; f.Parent = parent; round(f, 7)
+	local val = math.clamp(initV or minV, minV, maxV)
+	lbl(f, text, UDim2.new(0, 12, 0, 5), UDim2.new(0.7, 0, 0, 20), C.White, 13)
+	local num = lbl(f, tostring(val), UDim2.new(1, -55, 0, 5), UDim2.new(0, 43, 0, 20), C.Red, 13); num.TextXAlignment = Enum.TextXAlignment.Right
+	local bar = Instance.new("TextButton"); bar.Text = ""; bar.AutoButtonColor = false; bar.Active = true; bar.Position = UDim2.new(0, 12, 0, 38); bar.Size = UDim2.new(1, -24, 0, 10)
+	bar.BackgroundColor3 = Color3.fromRGB(55, 55, 60); bar.BackgroundTransparency = 0.2; bar.BorderSizePixel = 0; bar.ZIndex = 22; bar.Parent = f; round(bar, 5)
+	local fill = Instance.new("Frame"); fill.Size = UDim2.new((val - minV) / math.max(maxV - minV, 1), 0, 1, 0); fill.BackgroundColor3 = C.Red; fill.BorderSizePixel = 0; fill.Active = false; fill.ZIndex = 23; fill.Parent = bar; round(fill, 5)
+	local function setX(ax)
+		local r = math.clamp((ax - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1), 0, 1)
+		val = math.floor(minV + (maxV - minV) * r + 0.5); num.Text = tostring(val); fill.Size = UDim2.new((val - minV) / math.max(maxV - minV, 1), 0, 1, 0)
+		if cb then pcall(cb, val) end
+	end
+	bar.InputBegan:Connect(function(inp) if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragSlider = setX; setX(inp.Position.X) end end)
+	return f
 end
-
 local function drop(parent, text, y, opts, cb)
-    local f = Instance.new("Frame")
-    f.Position = UDim2.new(0, 8, 0, y); f.Size = UDim2.new(1, -16, 0, 46)
-    f.BackgroundColor3 = C.El; f.BackgroundTransparency = 0.35; f.BorderSizePixel = 0; f.ZIndex = 14; f.Parent = parent
-    round(f, 7)
-    lbl(f, text, UDim2.new(0, 12, 0, 0), UDim2.new(0.42, 0, 1, 0), C.White, 13)
-    local idx = 1
-    local sel = btn(f, opts[idx] .. " v", UDim2.new(0.48, 0, 0.15, 0), UDim2.new(0.49, 0, 0.7, 0), C.RedD, 0.15)
-    sel.MouseButton1Click:Connect(function()
-        idx = (idx % #opts) + 1; sel.Text = opts[idx] .. " v"
-        if cb then pcall(cb, opts[idx]) end
-    end)
-    return f
+	local f = Instance.new("Frame"); f.Position = UDim2.new(0, 8, 0, y); f.Size = UDim2.new(1, -16, 0, 46)
+	f.BackgroundColor3 = C.El; f.BackgroundTransparency = 0.25; f.BorderSizePixel = 0; f.Active = false; f.ZIndex = 19; f.Parent = parent; round(f, 7)
+	lbl(f, text, UDim2.new(0, 12, 0, 0), UDim2.new(0.42, 0, 1, 0), C.White, 13)
+	local idx = 1; local sel = btn(f, opts[idx] .. " v", UDim2.new(0.48, 0, 0.15, 0), UDim2.new(0.49, 0, 0.7, 0), C.RedD, 0.1)
+	sel.MouseButton1Click:Connect(function() idx = (idx % #opts) + 1; sel.Text = opts[idx] .. " v"; if cb then pcall(cb, opts[idx]) end end)
+	return f
 end
 
-local openBtn = btn(gui, "D", UDim2.new(0, 15, 0.5, -24), UDim2.new(0, 48, 0, 48), C.Bg, 0.25)
-openBtn.TextSize = 22; openBtn.TextColor3 = C.Red; openBtn.ZIndex = 25; round(openBtn, 24); border(openBtn, C.Red, 2)
+local fovFrame = Instance.new("Frame"); fovFrame.Name = "FovCircle"; fovFrame.AnchorPoint = Vector2.new(0.5, 0.5); fovFrame.Position = UDim2.fromScale(0.5, 0.5)
+fovFrame.Size = UDim2.fromOffset(340, 340); fovFrame.BackgroundTransparency = 1; fovFrame.BorderSizePixel = 0; fovFrame.Active = false; fovFrame.Visible = false; fovFrame.ZIndex = 3; fovFrame.Parent = gui
+round(fovFrame, 999)
+local fovStroke = Instance.new("UIStroke"); fovStroke.Color = C.Red; fovStroke.Thickness = 1.4; fovStroke.Transparency = 0.25; fovStroke.Parent = fovFrame
 
-local main = Instance.new("Frame")
-main.Size = UDim2.fromOffset(780, 500); main.Position = UDim2.new(0.5, -390, 0.5, -250)
-main.BackgroundColor3 = C.Bg; main.BackgroundTransparency = 0.45; main.BorderSizePixel = 0
-main.Visible = true; main.ClipsDescendants = true; main.ZIndex = 10; main.Parent = gui
+local openBtn = btn(gui, "D", UDim2.new(0, 15, 0.5, -24), UDim2.new(0, 48, 0, 48), C.Bg, 0.15)
+openBtn.TextSize = 22; openBtn.TextColor3 = C.Red; openBtn.ZIndex = 40; round(openBtn, 24); border(openBtn, C.Red, 2)
+
+local main = Instance.new("Frame"); main.Size = UDim2.fromOffset(780, 500); main.Position = UDim2.new(0.5, -390, 0.5, -250)
+main.BackgroundColor3 = C.Bg; main.BackgroundTransparency = 0.2; main.BorderSizePixel = 0; main.Active = true; main.Visible = true; main.ClipsDescendants = true; main.ZIndex = 10; main.Parent = gui
 round(main, 14); border(main, C.Red, 2)
 
-local rain = Instance.new("Frame")
-rain.Size = UDim2.new(1, 0, 1, 0); rain.BackgroundTransparency = 1; rain.ClipsDescendants = true; rain.ZIndex = 11; rain.Parent = main
-
-local rng = Random.new()
-local drops = {}
+local rain = Instance.new("Frame"); rain.Size = UDim2.new(1, 0, 1, 0); rain.BackgroundTransparency = 1; rain.Active = false; rain.ClipsDescendants = true; rain.ZIndex = 11; rain.Parent = main
+local rng, drops = Random.new(), {}
 for i = 1, 20 do
-    local x = math.floor(((i - 1) / 20) * 780) + 4
-    local len = rng:NextInteger(6, 10)
-    local spd = rng:NextNumber(85, 180)
-    local y0 = rng:NextNumber(-500, 500)
-    local chars = {}
-    for j = 1, len do
-        local t = Instance.new("TextLabel")
-        t.BackgroundTransparency = 1; t.Size = UDim2.fromOffset(14, 15)
-        t.Position = UDim2.fromOffset(x, y0 - (j - 1) * 14); t.Font = Enum.Font.Code; t.TextSize = 13
-        t.Text = rng:NextInteger(0, 1) == 1 and "1" or "0"; t.ZIndex = 11
-        t.TextColor3 = (j == 1) and C.M1 or C.M2
-        t.TextTransparency = math.clamp(0.2 + ((j - 1) / math.max(len - 1, 1)) * 0.7, 0.2, 0.9); t.Parent = rain
-        table.insert(chars, {l = t, o = -(j - 1) * 14})
-    end
-    table.insert(drops, {x = x, y = y0, s = spd, len = len * 14, chars = chars, ft = rng:NextNumber(0.06, 0.16)})
+	local x, len, spd, y0 = math.floor(((i - 1) / 20) * 780) + 4, rng:NextInteger(6, 10), rng:NextNumber(85, 180), rng:NextNumber(-500, 500)
+	local chars = {}
+	for j = 1, len do
+		local t = Instance.new("TextLabel"); t.BackgroundTransparency = 1; t.Size = UDim2.fromOffset(14, 15); t.Position = UDim2.fromOffset(x, y0 - (j - 1) * 14)
+		t.Font = Enum.Font.Code; t.TextSize = 13; t.Text = rng:NextInteger(0, 1) == 1 and "1" or "0"; t.Active = false; t.ZIndex = 11
+		t.TextColor3 = (j == 1) and C.M1 or C.M2; t.TextTransparency = math.clamp(0.2 + ((j - 1) / math.max(len - 1, 1)) * 0.7, 0.2, 0.9); t.Parent = rain
+		table.insert(chars, {l = t, o = -(j - 1) * 14})
+	end
+	table.insert(drops, {x = x, y = y0, s = spd, len = len * 14, chars = chars, ft = rng:NextNumber(0.06, 0.16)})
 end
 
-local top = Instance.new("Frame")
-top.Size = UDim2.new(1, 0, 0, 55); top.BackgroundColor3 = C.Side; top.BackgroundTransparency = 0.40; top.BorderSizePixel = 0; top.ZIndex = 13; top.Parent = main
+local top = Instance.new("Frame"); top.Size = UDim2.new(1, 0, 0, 55); top.BackgroundColor3 = C.Side; top.BackgroundTransparency = 0.25; top.BorderSizePixel = 0; top.Active = true; top.ZIndex = 16; top.Parent = main
 lbl(top, "DominoDaFalx", UDim2.new(0, 18, 0, 6), UDim2.new(0, 260, 0, 26), C.Red, 20)
 lbl(top, "SOLARA USER MODE", UDim2.new(0, 18, 0, 31), UDim2.new(0, 250, 0, 17), C.Gray, 10)
 lbl(top, "ONLINE", UDim2.new(1, -135, 0, 18), UDim2.new(0, 80, 0, 20), C.Green, 11)
-local closeX = btn(top, "X", UDim2.new(1, -45, 0, 10), UDim2.new(0, 34, 0, 34), C.RedD, 0.15)
+local closeX = btn(top, "X", UDim2.new(1, -45, 0, 10), UDim2.new(0, 34, 0, 34), C.RedD, 0.1); closeX.ZIndex = 30
 
-local side = Instance.new("ScrollingFrame")
-side.Position = UDim2.new(0, 0, 0, 55); side.Size = UDim2.new(0, 170, 1, -55)
-side.BackgroundColor3 = C.Side; side.BackgroundTransparency = 0.40; side.BorderSizePixel = 0
-side.ScrollBarThickness = 2; side.CanvasSize = UDim2.new(0, 0, 0, 0); side.AutomaticCanvasSize = Enum.AutomaticSize.Y; side.ZIndex = 13; side.Parent = main
+local side = Instance.new("ScrollingFrame"); side.Position = UDim2.new(0, 0, 0, 55); side.Size = UDim2.new(0, 170, 1, -55)
+side.BackgroundColor3 = C.Side; side.BackgroundTransparency = 0.25; side.BorderSizePixel = 0; side.ScrollBarThickness = 2
+side.CanvasSize = UDim2.new(0, 0, 0, 0); side.AutomaticCanvasSize = Enum.AutomaticSize.Y; side.Active = true; side.ZIndex = 16; side.Parent = main
 local sp = Instance.new("UIPadding"); sp.PaddingTop = UDim.new(0, 10); sp.PaddingBottom = UDim.new(0, 10); sp.PaddingLeft = UDim.new(0, 8); sp.PaddingRight = UDim.new(0, 8); sp.Parent = side
 local sl = Instance.new("UIListLayout"); sl.FillDirection = Enum.FillDirection.Vertical; sl.SortOrder = Enum.SortOrder.LayoutOrder; sl.Padding = UDim.new(0, 8); sl.Parent = side
 
-local tabNames = {"Inicio", "Movimiento", "Jugador", "Combate", "Visuales", "Configuracion"}
+local tabNames = {"Inicio", "Movimiento", "Jugador", "Combate", "Armas", "Busqueda global", "Visuales", "Configuracion"}
 local pages, tabBtns = {}, {}
-
-local content = Instance.new("Frame")
-content.Position = UDim2.new(0, 180, 0, 65); content.Size = UDim2.new(1, -190, 1, -75)
-content.BackgroundColor3 = C.Panel; content.BackgroundTransparency = 0.55; content.BorderSizePixel = 0; content.ZIndex = 13; content.Parent = main
+local content = Instance.new("Frame"); content.Position = UDim2.new(0, 180, 0, 65); content.Size = UDim2.new(1, -190, 1, -75)
+content.BackgroundColor3 = C.Panel; content.BackgroundTransparency = 0.35; content.BorderSizePixel = 0; content.Active = false; content.ZIndex = 15; content.Parent = main
 round(content, 10); border(content, C.RedD, 1)
 
 for i, name in ipairs(tabNames) do
-    local pg = Instance.new("ScrollingFrame")
-    pg.Position = UDim2.new(0, 12, 0, 12); pg.Size = UDim2.new(1, -24, 1, -24)
-    pg.BackgroundTransparency = 1; pg.BorderSizePixel = 0; pg.ScrollBarThickness = 3
-    pg.CanvasSize = UDim2.new(0, 0, 0, 560); pg.Visible = false; pg.ZIndex = 14; pg.Parent = content
-    pages[name] = pg
-    local b = btn(side, name, UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, 38), C.El, 0.35)
-    b.LayoutOrder = i; b.TextXAlignment = Enum.TextXAlignment.Left
-    local pad = Instance.new("UIPadding"); pad.PaddingLeft = UDim.new(0, 12); pad.Parent = b
-    tabBtns[name] = b
+	local pg = Instance.new("ScrollingFrame"); pg.Position = UDim2.new(0, 12, 0, 12); pg.Size = UDim2.new(1, -24, 1, -24)
+	pg.BackgroundTransparency = 1; pg.BorderSizePixel = 0; pg.ScrollBarThickness = 3; pg.CanvasSize = UDim2.new(0, 0, 0, 0)
+	pg.AutomaticCanvasSize = Enum.AutomaticSize.Y; pg.Visible = false; pg.Active = true; pg.ZIndex = 18; pg.Parent = content
+	pages[name] = pg
+	local b = btn(side, name, UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, 38), C.El, 0.2); b.LayoutOrder = i; b.TextXAlignment = Enum.TextXAlignment.Left; b.ZIndex = 25
+	local pad = Instance.new("UIPadding"); pad.PaddingLeft = UDim.new(0, 12); pad.Parent = b; tabBtns[name] = b
 end
 
 local spdOn, spdVal, jmpOn, jmpVal = false, 65, false, 75
-local espOn, nameTagOn, espColName = false, false, "Celeste"
-local hls, nameTags = {}, {}
+local espOn, nameTagOn, weaponTagOn, espColName = false, false, false, "Celeste"
+local hls, nameTags, weaponTags = {}, {}, {}
+local markedPlayer, lineEnabled = nil, true
 local specOn, specIdx, specLbl = false, 1, nil
-local aimOn, lookOn, fovVal, smVal = false, false, 170, 5
-local aimPart = "Cabeza"
-local aimKeyType, aimKeyCode = "Mouse", Enum.UserInputType.MouseButton1
-local aimKeyHeld, listeningKey, keyBtn = false, false, nil
+local silentEnabled, autoShootEnabled, silentKeyHeld, listeningSilentKey = false, true, false, false
+local silentKeyBtn, silentKeyType, silentKeyCode = nil, "Keyboard", Enum.KeyCode.E
+local fovVal, aimPart, lastShotTick = 170, "Cabeza", 0
 local showFovOn, visTransp, rainOn, closed = false, 30, true, false
+local selectedRarity, selectedWeaponName, detectedWeaponsList, weaponFilterIndex = "Todas", "Todas", {"Todas"}, 1
+local globalRankIdx, globalWeaponIdx, globalWeaponsList = 1, 1, {"Todas"}
+local cachedPublicServers = {}
+local scanWeaponsFn, scanGlobalFn, loadServersFn, hopToOtherServerFn, refreshOptionsMenuFn = nil, nil, nil, nil, nil
+local activeMenuPlayer = nil
 
-local function formatKeyLabel()
-    if aimKeyType == "Mouse" then
-        if aimKeyCode == Enum.UserInputType.MouseButton1 then return "Clic Izquierdo" end
-        if aimKeyCode == Enum.UserInputType.MouseButton2 then return "Clic Derecho" end
-        if aimKeyCode == Enum.UserInputType.MouseButton3 then return "Clic Central" end
-        return tostring(aimKeyCode.Name)
-    end
-    return tostring(aimKeyCode.Name)
+local tracerGui = Instance.new("ScreenGui")
+tracerGui.Name = "DominoTracerGui"; tracerGui.ResetOnSpawn = false; tracerGui.IgnoreGuiInset = true
+tracerGui.DisplayOrder = 998; tracerGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; tracerGui.Parent = pGui
+
+local tracerLine = Instance.new("Frame")
+tracerLine.Name = "TargetTracerLine"
+tracerLine.AnchorPoint = Vector2.new(0, 0.5)
+tracerLine.BackgroundColor3 = C.Gold
+tracerLine.BorderSizePixel = 0
+tracerLine.Visible = false
+tracerLine.ZIndex = 2
+tracerLine.Parent = tracerGui
+
+local function updateTracerLine()
+	if closed or not lineEnabled or not markedPlayer or markedPlayer == plr then
+		tracerLine.Visible = false
+		return
+	end
+	local myHd = getHuman(plr)
+	local targetHd = getHuman(markedPlayer)
+	local cam = workspace.CurrentCamera
+	if not myHd or not myHd.root or not targetHd or not targetHd.root or not cam then
+		tracerLine.Visible = false
+		return
+	end
+	local distStuds = (targetHd.root.Position - myHd.root.Position).Magnitude
+	if distStuds > MAX_LINE_DISTANCE then
+		tracerLine.Visible = false
+		return
+	end
+	local vpSize = cam.ViewportSize
+	local startPos = Vector2.new(vpSize.X * 0.5, 0)
+	local chestPart = (targetHd.chest and targetHd.chest.Parent) and targetHd.chest or targetHd.root
+	local chestScreen, onScreen = cam:WorldToViewportPoint(chestPart.Position)
+	if not onScreen and chestScreen.Z < 0 then
+		tracerLine.Visible = false
+		return
+	end
+	local endPos = Vector2.new(chestScreen.X, chestScreen.Y)
+	local delta = endPos - startPos
+	local pxDist = delta.Magnitude
+	if pxDist < 2 then
+		tracerLine.Visible = false
+		return
+	end
+	tracerLine.Position = UDim2.fromOffset(startPos.X, startPos.Y)
+	tracerLine.Size = UDim2.fromOffset(pxDist, 1.5)
+	tracerLine.Rotation = math.deg(math.atan2(delta.Y, delta.X))
+	tracerLine.Visible = true
 end
 
-local function isMatchingAimInput(inp)
-    if not inp then return false end
-    if aimKeyType == "Mouse" then
-        return inp.UserInputType == aimKeyCode
-    end
-    return inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == aimKeyCode
+local function formatSilentKey()
+	if silentKeyType == "Mouse" then
+		if silentKeyCode == Enum.UserInputType.MouseButton1 then return "Clic Izquierdo" end
+		if silentKeyCode == Enum.UserInputType.MouseButton2 then return "Clic Derecho" end
+		if silentKeyCode == Enum.UserInputType.MouseButton3 then return "Clic Central" end
+		return tostring(silentKeyCode.Name)
+	end
+	return tostring(silentKeyCode.Name)
 end
-
+local function isMatchingSilentInput(inp)
+	if not inp then return false end
+	if silentKeyType == "Mouse" then return inp.UserInputType == silentKeyCode end
+	return inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == silentKeyCode
+end
 local function applyMove()
-    local me = getHuman(plr)
-    if not me then return end
-    if spdOn then me.hum.WalkSpeed = spdVal end
-    if jmpOn then
-        if me.hum.UseJumpPower then me.hum.JumpPower = jmpVal else me.hum.JumpHeight = math.clamp(jmpVal / 7, 7, 75) end
-    end
+	local me = getHuman(plr); if not me then return end
+	if spdOn then me.hum.WalkSpeed = spdVal end
+	if jmpOn then
+		if me.hum.UseJumpPower then me.hum.JumpPower = jmpVal else me.hum.JumpHeight = math.clamp(jmpVal / 7, 7, 75) end
+	end
 end
 plr.CharacterAdded:Connect(function() task.wait(0.1); applyMove() end)
-
 local function syncFovCircle()
-    if closed or not gui or not gui.Parent then fovFrame.Visible = false; return end
-    local d = math.clamp(fovVal * 2, 40, 1400)
-    fovFrame.Size = UDim2.fromOffset(d, d); fovStroke.Transparency = math.clamp(visTransp / 100, 0, 0.9)
-    fovFrame.Visible = showFovOn or (aimOn and lookOn)
+	if closed or not gui or not gui.Parent then fovFrame.Visible = false; return end
+	local d = math.clamp(fovVal * 2, 40, 1400)
+	fovFrame.Size = UDim2.fromOffset(d, d); fovStroke.Transparency = math.clamp(visTransp / 100, 0, 0.9); fovFrame.Visible = showFovOn or silentEnabled
 end
-
-local function clearMap(tbl)
-    for k, inst in pairs(tbl) do if inst and inst.Parent then pcall(function() inst:Destroy() end) end; tbl[k] = nil end
-end
+local function clearMap(tbl) for k, inst in pairs(tbl) do if inst and inst.Parent then pcall(function() inst:Destroy() end) end; tbl[k] = nil end end
 
 local function syncJugadorVisuals()
-    local col = COLORS[espColName] or COLORS.Celeste
-    if not espOn then clearMap(hls) end
-    if not nameTagOn then clearMap(nameTags) end
-    if not espOn and not nameTagOn then return end
-    for _, p in ipairs(Players:GetPlayers()) do
-        local hd = (p ~= plr) and getHuman(p) or nil
-        if espOn then
-            local h = hls[p]
-            if hd then
-                if not h or not h.Parent then
-                    h = Instance.new("Highlight"); h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop; h.FillTransparency = 1; h.OutlineTransparency = 0; hls[p] = h
-                end
-                h.Adornee = hd.char; h.OutlineColor = col; h.Parent = hd.char
-            elseif h then pcall(function() h:Destroy() end); hls[p] = nil end
-        end
-        if nameTagOn then
-            local bb = nameTags[p]
-            if hd then
-                if not bb or not bb.Parent then
-                    bb = Instance.new("BillboardGui"); bb.Name = "DominoNameTag"; bb.Size = UDim2.fromOffset(180, 26); bb.StudsOffset = Vector3.new(0, 2.4, 0); bb.AlwaysOnTop = true
-                    local tl = Instance.new("TextLabel"); tl.Size = UDim2.fromScale(1, 1); tl.BackgroundTransparency = 1; tl.Font = Enum.Font.GothamBold; tl.TextSize = 14; tl.TextStrokeTransparency = 0.25; tl.TextStrokeColor3 = Color3.fromRGB(10, 10, 12); tl.Parent = bb
-                    bb.Parent = gui; nameTags[p] = bb
-                end
-                bb.Adornee = hd.head
-                local tl = bb:FindFirstChildOfClass("TextLabel")
-                if tl then tl.Text = (p.DisplayName ~= "" and p.DisplayName) or p.Name; tl.TextColor3 = col end
-            elseif bb then pcall(function() bb:Destroy() end); nameTags[p] = nil end
-        end
-    end
+	local baseCol = COLORS[espColName] or COLORS.Celeste
+	if markedPlayer and not markedPlayer.Parent then markedPlayer = nil end
+
+	for _, p in ipairs(Players:GetPlayers()) do
+		local hd = (p ~= plr) and getHuman(p) or nil
+		local isMarked = (markedPlayer == p)
+		local activeCol = isMarked and C.Gold or baseCol
+
+		if espOn or isMarked then
+			local h = hls[p]
+			if hd then
+				if not h or not h.Parent then
+					h = Instance.new("Highlight")
+					h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+					hls[p] = h
+				end
+				h.Adornee = hd.char
+				h.OutlineColor = activeCol
+				h.FillColor = C.Gold
+				h.FillTransparency = isMarked and 0.65 or 1
+				h.OutlineTransparency = 0
+				h.Parent = hd.char
+			elseif h then
+				pcall(function() h:Destroy() end)
+				hls[p] = nil
+			end
+		else
+			local h = hls[p]
+			if h then pcall(function() h:Destroy() end); hls[p] = nil end
+		end
+
+		if nameTagOn then
+			local bb = nameTags[p]
+			if hd then
+				if not bb or not bb.Parent then
+					bb = Instance.new("BillboardGui"); bb.Name = "DominoNameTag"; bb.Size = UDim2.fromOffset(180, 24); bb.StudsOffset = Vector3.new(0, 2.5, 0); bb.AlwaysOnTop = true
+					local tl = Instance.new("TextLabel"); tl.Size = UDim2.fromScale(1, 1); tl.BackgroundTransparency = 1; tl.Font = Enum.Font.GothamBold; tl.TextSize = 14; tl.TextStrokeTransparency = 0.25; tl.TextStrokeColor3 = Color3.fromRGB(10, 10, 12); tl.Parent = bb
+					bb.Parent = gui; nameTags[p] = bb
+				end
+				bb.Adornee = hd.head; local tl = bb:FindFirstChildOfClass("TextLabel")
+				if tl then tl.Text = (p.DisplayName ~= "" and p.DisplayName) or p.Name; tl.TextColor3 = activeCol end
+			elseif bb then pcall(function() bb:Destroy() end); nameTags[p] = nil end
+		else
+			local bb = nameTags[p]
+			if bb then pcall(function() bb:Destroy() end); nameTags[p] = nil end
+		end
+
+		if weaponTagOn then
+			local wb = weaponTags[p]
+			if hd then
+				if not wb or not wb.Parent then
+					wb = Instance.new("BillboardGui"); wb.Name = "DominoWeaponTag"; wb.Size = UDim2.fromOffset(250, 22); wb.StudsOffset = Vector3.new(0, -3.1, 0); wb.AlwaysOnTop = true
+					local tl = Instance.new("TextLabel"); tl.Size = UDim2.fromScale(1, 1); tl.BackgroundTransparency = 1; tl.Font = Enum.Font.GothamSemibold; tl.TextSize = 12; tl.TextStrokeTransparency = 0.25; tl.TextStrokeColor3 = Color3.fromRGB(10, 10, 12); tl.Parent = wb
+					wb.Parent = gui; weaponTags[p] = wb
+				end
+				wb.Adornee = hd.root
+				local equippedTool = hd.char:FindFirstChildOfClass("Tool")
+				local handText = equippedTool and getFriendlyToolInfo(equippedTool) or "Sin arma"
+				local myHd = getHuman(plr)
+				local distStr = "?"
+				if myHd and myHd.root and hd.root then
+					distStr = string.format("%.0f", (hd.root.Position - myHd.root.Position).Magnitude)
+				end
+				local tl = wb:FindFirstChildOfClass("TextLabel")
+				if tl then
+					tl.Text = string.format("[%s] | %s studs", handText, distStr)
+					tl.TextColor3 = isMarked and C.Gold or (equippedTool and C.Green or C.Gray)
+				end
+			elseif wb then pcall(function() wb:Destroy() end); weaponTags[p] = nil end
+		else
+			local wb = weaponTags[p]
+			if wb then pcall(function() wb:Destroy() end); weaponTags[p] = nil end
+		end
+	end
 end
 
 local function resetCam()
-    local hd = getHuman(plr); local cam = workspace.CurrentCamera
-    if cam then cam.CameraType = Enum.CameraType.Custom; if hd then cam.CameraSubject = hd.hum end end
+	local hd, cam = getHuman(plr), workspace.CurrentCamera
+	if cam then cam.CameraType = Enum.CameraType.Custom; if hd then cam.CameraSubject = hd.hum end end
 end
-
 local function syncSpec()
-    if not specOn then resetCam(); return end
-    local list = {}
-    for _, p in ipairs(Players:GetPlayers()) do if p ~= plr and getHuman(p) then table.insert(list, p) end end
-    if #list == 0 then resetCam(); if specLbl then specLbl.Text = "Espectando: Ninguno" end; return end
-    if specIdx > #list then specIdx = 1 end
-    local hd = getHuman(list[specIdx]); local cam = workspace.CurrentCamera
-    if hd and cam then cam.CameraType = Enum.CameraType.Custom; cam.CameraSubject = hd.hum; if specLbl then specLbl.Text = "Human: " .. list[specIdx].Name end end
+	if not specOn then resetCam(); return end
+	local list = {}; for _, p in ipairs(Players:GetPlayers()) do if p ~= plr and getHuman(p) then table.insert(list, p) end end
+	if #list == 0 then resetCam(); if specLbl then specLbl.Text = "Espectando: Ninguno" end; return end
+	if specIdx > #list then specIdx = 1 end
+	local hd, cam = getHuman(list[specIdx]), workspace.CurrentCamera
+	if hd and cam then cam.CameraType = Enum.CameraType.Custom; cam.CameraSubject = hd.hum; if specLbl then specLbl.Text = "Human: " .. list[specIdx].Name end end
+end
+local function getNearestInFov(cam)
+	local me = getHuman(plr); if not me or not cam then return nil, nil end
+	local ctr = fovFrame.AbsolutePosition + (fovFrame.AbsoluteSize * 0.5)
+	local bestPart, bestDist = nil, fovVal
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= plr then
+			local hd = getHuman(p)
+			if hd then
+				local pt = getAimPartInstance(hd, aimPart)
+				if pt then
+					local sp, on = cam:WorldToViewportPoint(pt.Position)
+					if on and sp.Z > 0 then
+						local d = (Vector2.new(sp.X, sp.Y) - ctr).Magnitude
+						if d <= bestDist then bestDist = d; bestPart = pt end
+					end
+				end
+			end
+		end
+	end
+	return bestPart, bestPart and bestPart.Position or nil
+end
+local function isSilentActive() return not closed and silentEnabled and silentKeyHeld and not specOn end
+local function triggerAutoShot()
+	if not autoShootEnabled or not isSilentActive() then return end
+	local now = os.clock(); if now - lastShotTick < 0.09 then return end; lastShotTick = now
+	pcall(function()
+		if typeof(mouse1press) == "function" and typeof(mouse1release) == "function" then
+			mouse1press(); task.delay(0.03, function() pcall(mouse1release) end)
+		elseif typeof(mouse1click) == "function" then mouse1click()
+		else local tool = plr.Character and plr.Character:FindFirstChildOfClass("Tool"); if tool and typeof(tool.Activate) == "function" then tool:Activate() end end
+	end)
 end
 
-local function getNearestInFov(cam)
-    local me = getHuman(plr)
-    if not me or not cam then return nil, nil end
-    local ctr = Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
-    local bestHd, bestPos, bestScreenDist = nil, nil, fovVal
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= plr then
-            local hd = getHuman(p)
-            if hd then
-                local aimPos = getAimPosition(hd, aimPart)
-                if aimPos then
-                    local sp, on = cam:WorldToViewportPoint(aimPos)
-                    if on and sp.Z > 0 then
-                        local dScreen = (Vector2.new(sp.X, sp.Y) - ctr).Magnitude
-                        if dScreen <= bestScreenDist then
-                            bestScreenDist = dScreen
-                            bestHd = hd
-                            bestPos = aimPos
-                        end
-                    end
-                end
-            end
-        end
-    end
-    return bestHd, bestPos
-end
+pcall(function()
+	if typeof(hookmetamethod) ~= "function" then return end
+	local oldNamecall
+	oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+		local method = getnamecallmethod()
+		if not closed and isSilentActive() then
+			local cam = workspace.CurrentCamera
+			local targetPart, aimPos = getNearestInFov(cam)
+			if targetPart and aimPos then
+				if tostring(self) == "HitPart" and tostring(method) == "FireServer" then
+					local args = {...}; args[1] = targetPart; args[2] = aimPos; return oldNamecall(self, unpack(args))
+				elseif self == workspace then
+					local args = {...}
+					if method == "Raycast" and typeof(args[1]) == "Vector3" and typeof(args[2]) == "Vector3" then
+						local delta = aimPos - args[1]
+						if delta.Magnitude > 0.001 then args[2] = delta.Unit * math.max(args[2].Magnitude, 1); return oldNamecall(self, unpack(args)) end
+					elseif (method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist") and typeof(args[1]) == "Ray" then
+						local ray = args[1]; local delta = aimPos - ray.Origin
+						if delta.Magnitude > 0.001 then args[1] = Ray.new(ray.Origin, delta.Unit * math.max(ray.Direction.Magnitude, 1)); return oldNamecall(self, unpack(args)) end
+					end
+				end
+			end
+		end
+		return oldNamecall(self, ...)
+	end)
+end)
 
 local function closeAll()
-    if closed then return end; closed = true
-    espOn = false; nameTagOn = false; specOn = false; aimOn = false; lookOn = false; showFovOn = false; rainOn = false; aimKeyHeld = false; listeningKey = false
-    fovFrame.Visible = false; resetCam(); clearMap(hls); clearMap(nameTags)
-    if gui and gui.Parent then pcall(function() gui:Destroy() end) end
+	if closed then return end; closed = true
+	espOn = false; nameTagOn = false; weaponTagOn = false; specOn = false; silentEnabled = false; autoShootEnabled = false; silentKeyHeld = false; listeningSilentKey = false; showFovOn = false; rainOn = false; lineEnabled = false; markedPlayer = nil; activeMenuPlayer = nil
+	fovFrame.Visible = false; tracerLine.Visible = false; resetCam(); clearMap(hls); clearMap(nameTags); clearMap(weaponTags)
+	if tracerGui and tracerGui.Parent then pcall(function() tracerGui:Destroy() end) end
+	if gui and gui.Parent then pcall(function() gui:Destroy() end) end
 end
 
 local p = pages["Inicio"]
@@ -397,35 +707,424 @@ sld(p, "Potencia de salto", 202, 25, 220, 75, function(v) jmpVal = v; applyMove(
 p = pages["Jugador"]
 sec(p, "ESPECTAR HUMAN", 8)
 tog(p, "Espectar human", 38, false, function(s) specOn = s; syncSpec() end)
-local nb = btn(p, "SIGUIENTE HUMAN", UDim2.new(0, 8, 0, 84), UDim2.new(0, 170, 0, 34), C.RedD, 0.15)
+local nb = btn(p, "SIGUIENTE HUMAN", UDim2.new(0, 8, 0, 84), UDim2.new(0, 170, 0, 34), C.RedD, 0.1)
 nb.MouseButton1Click:Connect(function() specIdx = specIdx + 1; if specOn then syncSpec() end end)
 specLbl = lbl(p, "Espectando: OFF", UDim2.new(0, 188, 0, 90), UDim2.new(1, -196, 0, 22), C.Gray, 12)
-sec(p, "ESP CONTORNO Y NOMBRE", 132)
+sec(p, "ESP CONTORNO, NOMBRE Y WEAPON", 132)
 tog(p, "ESP Contorno", 162, false, function(s) espOn = s; syncJugadorVisuals() end)
 tog(p, "Mostrar nombre", 208, false, function(s) nameTagOn = s; syncJugadorVisuals() end)
-drop(p, "Color", 254, {"Celeste", "Verde", "Rojo", "Azul", "Morado", "Blanco", "Amarillo"}, function(c) espColName = c; syncJugadorVisuals() end)
+tog(p, "Weapon (Mano + Distancia)", 254, false, function(s) weaponTagOn = s; syncJugadorVisuals() end)
+drop(p, "Color", 300, {"Celeste", "Verde", "Rojo", "Azul", "Morado", "Blanco", "Amarillo"}, function(c) espColName = c; syncJugadorVisuals() end)
 
 p = pages["Combate"]
-sec(p, "COMBATE HUMAN", 8)
-tog(p, "Activar Combate", 38, false, function(s) aimOn = s; if not s then aimKeyHeld = false end; syncFovCircle() end)
-tog(p, "Enfocar human en FOV", 84, false, function(s) lookOn = s; syncFovCircle() end)
-drop(p, "Apuntar a", 130, {"Cabeza", "Pecho", "Pies"}, function(partSel) aimPart = partSel end)
+sec(p, "SILENT AIM", 8)
+tog(p, "Activar Silent Aim", 38, false, function(s) silentEnabled = s; if not s then silentKeyHeld = false end; syncFovCircle() end)
+tog(p, "Auto Disparar", 84, true, function(s) autoShootEnabled = s end)
+local bindRow = Instance.new("Frame"); bindRow.Position = UDim2.new(0, 8, 0, 130); bindRow.Size = UDim2.new(1, -16, 0, 46)
+bindRow.BackgroundColor3 = C.El; bindRow.BackgroundTransparency = 0.25; bindRow.BorderSizePixel = 0; bindRow.Active = false; bindRow.ZIndex = 19; bindRow.Parent = p; round(bindRow, 7)
+lbl(bindRow, "Tecla Silent", UDim2.new(0, 12, 0, 0), UDim2.new(0.42, 0, 1, 0), C.White, 13)
+silentKeyBtn = btn(bindRow, formatSilentKey(), UDim2.new(0.48, 0, 0.15, 0), UDim2.new(0.49, 0, 0.7, 0), C.RedD, 0.1)
+silentKeyBtn.MouseButton1Click:Connect(function() listeningSilentKey = true; silentKeyHeld = false; silentKeyBtn.Text = "Toca una tecla/clic..."; silentKeyBtn.BackgroundColor3 = C.Red end)
+drop(p, "Parte objetivo", 184, {"Cabeza", "Pecho", "Pies"}, function(partSel) aimPart = partSel end)
+sld(p, "FOV Silent", 238, 30, 500, 170, function(v) fovVal = v; syncFovCircle() end)
 
-local bindRow = Instance.new("Frame")
-bindRow.Position = UDim2.new(0, 8, 0, 182); bindRow.Size = UDim2.new(1, -16, 0, 46)
-bindRow.BackgroundColor3 = C.El; bindRow.BackgroundTransparency = 0.35; bindRow.BorderSizePixel = 0; bindRow.ZIndex = 14; bindRow.Parent = p
-round(bindRow, 7)
-lbl(bindRow, "Tecla Aim", UDim2.new(0, 12, 0, 0), UDim2.new(0.42, 0, 1, 0), C.White, 13)
-keyBtn = btn(bindRow, formatKeyLabel(), UDim2.new(0.48, 0, 0.15, 0), UDim2.new(0.49, 0, 0.7, 0), C.RedD, 0.15)
-keyBtn.MouseButton1Click:Connect(function()
-    listeningKey = true
-    aimKeyHeld = false
-    keyBtn.Text = "Presiona tecla/clic..."
-    keyBtn.BackgroundColor3 = C.Red
+local optionsPopup = Instance.new("Frame")
+optionsPopup.Name = "WeaponRowOptionsPopup"
+optionsPopup.Size = UDim2.fromOffset(156, 112)
+optionsPopup.BackgroundColor3 = C.Side
+optionsPopup.BackgroundTransparency = 0.05
+optionsPopup.BorderSizePixel = 0
+optionsPopup.Visible = false
+optionsPopup.ZIndex = 60
+optionsPopup.Parent = gui
+round(optionsPopup, 8)
+border(optionsPopup, C.Gold, 1.4)
+
+local popTitle = lbl(optionsPopup, "OPCIONES", UDim2.new(0, 8, 0, 4), UDim2.new(1, -16, 0, 16), C.Gold, 10)
+popTitle.ZIndex = 61
+
+local popMarkBtn = btn(optionsPopup, "MARCAR", UDim2.new(0, 8, 0, 22), UDim2.new(1, -16, 0, 25), C.GoldD, 0.05)
+popMarkBtn.TextSize = 10; popMarkBtn.ZIndex = 62
+
+local popLineBtn = btn(optionsPopup, "LÍNEA: ON", UDim2.new(0, 8, 0, 51), UDim2.new(1, -16, 0, 25), C.El, 0.05)
+popLineBtn.TextSize = 10; popLineBtn.ZIndex = 62
+
+local popTpBtn = btn(optionsPopup, "TP", UDim2.new(0, 8, 0, 80), UDim2.new(1, -16, 0, 25), C.RedD, 0.05)
+popTpBtn.TextSize = 10; popTpBtn.ZIndex = 62
+
+refreshOptionsMenuFn = function()
+	if not activeMenuPlayer or not activeMenuPlayer.Parent then
+		optionsPopup.Visible = false
+		return
+	end
+	local isThisMarked = (markedPlayer == activeMenuPlayer)
+	popTitle.Text = tostring(activeMenuPlayer.Name)
+	popMarkBtn.Text = isThisMarked and "DESMARCAR" or "MARCAR"
+	popMarkBtn.TextColor3 = isThisMarked and C.White or C.Gold
+	popMarkBtn.BackgroundColor3 = isThisMarked and C.RedD or C.GoldD
+
+	popLineBtn.Text = lineEnabled and "LÍNEA: ON" or "LÍNEA: OFF"
+	popLineBtn.TextColor3 = lineEnabled and C.Gold or C.Gray
+	popLineBtn.BackgroundColor3 = lineEnabled and C.GoldD or C.El
+end
+
+local function setStatusText(lblTarget, text, col)
+	if lblTarget and lblTarget.Parent then
+		lblTarget.Text = text
+		lblTarget.TextColor3 = col or C.White
+	end
+end
+
+local function toggleMarkPlayer(targetPlr, statusLbl)
+	local hd = getHuman(targetPlr)
+	if markedPlayer == targetPlr then
+		markedPlayer = nil
+		syncJugadorVisuals()
+		updateTracerLine()
+		refreshOptionsMenuFn()
+		setStatusText(statusLbl, "Remarcado quitado: " .. tostring(targetPlr.Name), C.Gray)
+		return
+	end
+	if not hd then
+		setStatusText(statusLbl, tostring(targetPlr.Name) .. " no tiene personaje activo.", C.Red)
+		return
+	end
+	markedPlayer = targetPlr
+	syncJugadorVisuals()
+	updateTracerLine()
+	refreshOptionsMenuFn()
+	local myHd = getHuman(plr); local distText = ""
+	if myHd and myHd.root and hd.root then
+		distText = string.format(" | %.0f studs", (hd.root.Position - myHd.root.Position).Magnitude)
+	end
+	setStatusText(statusLbl, "Remarcado en dorado: " .. tostring(targetPlr.Name) .. distText, C.Gold)
+end
+
+local function teleportToPlayer(targetPlr, statusLbl)
+	local myHd = getHuman(plr)
+	local targetHd = getHuman(targetPlr)
+	if not myHd or not myHd.root then
+		setStatusText(statusLbl, "Tu personaje no esta disponible para TP.", C.Red)
+		return
+	end
+	if not targetHd or not targetHd.root then
+		setStatusText(statusLbl, tostring(targetPlr.Name) .. " no tiene personaje activo.", C.Red)
+		return
+	end
+	local destCFrame = targetHd.root.CFrame * CFrame.new(0, 0, 4)
+	pcall(function()
+		if myHd.char.PrimaryPart then
+			myHd.char:PivotTo(destCFrame)
+		else
+			myHd.root.CFrame = destCFrame
+		end
+	end)
+	setStatusText(statusLbl, "TP realizado hacia " .. tostring(targetPlr.Name), C.Green)
+end
+
+local activeStatusLblRef = nil
+popMarkBtn.MouseButton1Click:Connect(function()
+	if activeMenuPlayer then toggleMarkPlayer(activeMenuPlayer, activeStatusLblRef) end
+end)
+popLineBtn.MouseButton1Click:Connect(function()
+	lineEnabled = not lineEnabled
+	updateTracerLine()
+	refreshOptionsMenuFn()
+end)
+popTpBtn.MouseButton1Click:Connect(function()
+	if activeMenuPlayer then teleportToPlayer(activeMenuPlayer, activeStatusLblRef) end
 end)
 
-sld(p, "FOV", 236, 30, 500, 170, function(v) fovVal = v; syncFovCircle() end)
-sld(p, "Smooth", 306, 1, 100, 5, function(v) smVal = v end)
+local function attachOptionsButtonToRow(row, targetPlr, statusLbl)
+	local bOpt = btn(row, "OPCIONES", UDim2.new(1, -90, 0.5, -14), UDim2.new(0, 82, 0, 28), C.RedD, 0.1)
+	bOpt.TextSize = 10
+	bOpt.MouseButton1Click:Connect(function()
+		if optionsPopup.Visible and activeMenuPlayer == targetPlr then
+			optionsPopup.Visible = false
+			activeMenuPlayer = nil
+			return
+		end
+		activeMenuPlayer = targetPlr
+		activeStatusLblRef = statusLbl
+		refreshOptionsMenuFn()
+		local absPos = bOpt.AbsolutePosition
+		local absSize = bOpt.AbsoluteSize
+		local cam = workspace.CurrentCamera
+		local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+		local px = math.clamp(absPos.X + absSize.X - optionsPopup.Size.X.Offset, 8, vp.X - optionsPopup.Size.X.Offset - 8)
+		local py = math.clamp(absPos.Y + absSize.Y + 4, 8, vp.Y - optionsPopup.Size.Y.Offset - 8)
+		optionsPopup.Position = UDim2.fromOffset(px, py)
+		optionsPopup.Visible = true
+	end)
+end
+
+local function collectTools(container, outList)
+	if not container then return end
+	for _, desc in ipairs(container:GetDescendants()) do if desc:IsA("Tool") then table.insert(outList, desc) end end
+end
+
+local function fetchPublicServersList(sortMode)
+	local serversFound = {}
+	pcall(function()
+		local url = string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=%s&limit=100", PlaceId, sortMode or "Asc")
+		local req = (syn and syn.request) or (http and http.request) or request; local body = ""
+		if req then local rOk, res = pcall(req, {Url = url, Method = "GET"}); if rOk and type(res) == "table" and res.Body then body = res.Body end end
+		if body == "" and game.HttpGet then pcall(function() body = game:HttpGet(url) end) end
+		if body ~= "" then
+			local dOk, parsed = pcall(function() return HttpService:JSONDecode(body) end)
+			if dOk and parsed and parsed.data then
+				for _, srv in ipairs(parsed.data) do
+					if srv.playing and srv.maxPlayers and srv.id ~= JobId then
+						table.insert(serversFound, srv)
+					end
+				end
+			end
+		end
+	end)
+	if #serversFound > 0 then cachedPublicServers = serversFound end
+	return serversFound
+end
+
+local function executeServerHop(statusLbl, buttonObj)
+	if buttonObj then buttonObj.Text = "BUSCANDO..." end
+	setStatusText(statusLbl, "Buscando otro server disponible...", C.Gray)
+	task.spawn(function()
+		local list = fetchPublicServersList("Desc")
+		if #list == 0 then list = cachedPublicServers end
+		if #list > 0 then
+			local chosen = list[math.random(1, #list)]
+			setStatusText(statusLbl, string.format("Saltando a server (%d/%d)...", chosen.playing, chosen.maxPlayers), C.Green)
+			pcall(function() TeleportService:TeleportToPlaceInstance(PlaceId, chosen.id, plr) end)
+		else
+			setStatusText(statusLbl, "Saltando a otro server...", C.Green)
+			pcall(function() TeleportService:Teleport(PlaceId, plr) end)
+		end
+		task.wait(2.5)
+		if buttonObj and buttonObj.Parent then buttonObj.Text = "BUSCAR EN OTRO SERVER" end
+	end)
+end
+
+p = pages["Armas"]
+sec(p, "ARMAS E ITEMS DE LA SALA", 8)
+local rarityFilterBtn = btn(p, "Rareza de armas: [ Todas ]", UDim2.new(0, 8, 0, 38), UDim2.new(0.50, -10, 0, 34), C.RedD, 0.1); rarityFilterBtn.TextSize = 11
+local weaponSelectBtn = btn(p, "Armas: [ Todas ]", UDim2.new(0.50, 2, 0, 38), UDim2.new(0.50, -10, 0, 34), C.El, 0.15); weaponSelectBtn.TextSize = 11
+local refreshWeaponsBtn = btn(p, "ESCANEAR AHORA", UDim2.new(0, 8, 0, 78), UDim2.new(1, -16, 0, 28), C.El, 0.15); refreshWeaponsBtn.TextSize = 11
+local weaponSearchStatus = lbl(p, "Escaneando items en la sala...", UDim2.new(0, 8, 0, 110), UDim2.new(1, -16, 0, 20), C.Gray, 12)
+
+local weaponsListFrame = Instance.new("ScrollingFrame"); weaponsListFrame.Position = UDim2.new(0, 8, 0, 134); weaponsListFrame.Size = UDim2.new(1, -16, 0, 250)
+weaponsListFrame.BackgroundColor3 = C.El; weaponsListFrame.BackgroundTransparency = 0.35; weaponsListFrame.BorderSizePixel = 0; weaponsListFrame.ScrollBarThickness = 4
+weaponsListFrame.CanvasSize = UDim2.new(0, 0, 0, 0); weaponsListFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y; weaponsListFrame.Active = true; weaponsListFrame.ZIndex = 19; weaponsListFrame.Parent = p
+round(weaponsListFrame, 8); border(weaponsListFrame, C.RedD, 1)
+local wLayout = Instance.new("UIListLayout"); wLayout.SortOrder = Enum.SortOrder.LayoutOrder; wLayout.Padding = UDim.new(0, 6); wLayout.Parent = weaponsListFrame
+local wPad = Instance.new("UIPadding"); wPad.PaddingTop = UDim.new(0, 6); wPad.PaddingBottom = UDim.new(0, 6); wPad.PaddingLeft = UDim.new(0, 6); wPad.PaddingRight = UDim.new(0, 6); wPad.Parent = weaponsListFrame
+
+scanWeaponsFn = function()
+	optionsPopup.Visible = false
+	activeMenuPlayer = nil
+	for _, child in ipairs(weaponsListFrame:GetChildren()) do if child:IsA("Frame") then pcall(function() child:Destroy() end) end end
+	local allItems, uniqueSet, uniqueNames = {}, {}, {"Todas"}
+	for _, otherPlr in ipairs(Players:GetPlayers()) do
+		if otherPlr ~= plr then
+			local found = {}
+			collectTools(otherPlr.Character, found); collectTools(otherPlr:FindFirstChild("Backpack"), found)
+			for _, item in ipairs(found) do
+				local itemLabel, rarity = getFriendlyToolInfo(item)
+				if not uniqueSet[itemLabel] then uniqueSet[itemLabel] = true; table.insert(uniqueNames, itemLabel) end
+				table.insert(allItems, {player = otherPlr, toolName = itemLabel, toolInst = item, rarity = rarity})
+			end
+		end
+	end
+	detectedWeaponsList = uniqueNames
+	local exists = false
+	for idx, wName in ipairs(detectedWeaponsList) do if wName == selectedWeaponName then weaponFilterIndex = idx; exists = true; break end end
+	if not exists then weaponFilterIndex = 1; selectedWeaponName = "Todas" end
+	weaponSelectBtn.Text = "Armas: [ " .. tostring(selectedWeaponName) .. " ]"
+
+	local filtered = {}
+	for _, entry in ipairs(allItems) do
+		if (selectedRarity == "Todas" or entry.rarity == selectedRarity) and (selectedWeaponName == "Todas" or entry.toolName == selectedWeaponName) then
+			table.insert(filtered, entry)
+		end
+	end
+	if #filtered == 0 then
+		setStatusText(weaponSearchStatus, string.format("Sin items (Rareza: %s | Arma: %s).", selectedRarity, selectedWeaponName), C.Red); return
+	end
+	setStatusText(weaponSearchStatus, string.format("Items: %d | Rareza: %s | Arma: %s", #filtered, selectedRarity, selectedWeaponName), C.Green)
+	for idx, entry in ipairs(filtered) do
+		local row = Instance.new("Frame"); row.Size = UDim2.new(1, 0, 0, 58); row.BackgroundColor3 = C.Panel; row.BackgroundTransparency = 0.2; row.BorderSizePixel = 0; row.LayoutOrder = idx; row.ZIndex = 20; row.Parent = weaponsListFrame; round(row, 6)
+		createWeaponThumbnail(row, entry.toolInst, UDim2.new(0, 6, 0.5, -24), UDim2.fromOffset(48, 48))
+		lbl(row, string.format("[%s] %s — %s", entry.rarity, entry.toolName, entry.player.Name), UDim2.new(0, 60, 0, 0), UDim2.new(1, -156, 1, 0), RARITY_COLORS[entry.rarity] or C.White, 12)
+		attachOptionsButtonToRow(row, entry.player, weaponSearchStatus)
+	end
+end
+
+rarityFilterBtn.MouseButton1Click:Connect(function()
+	if selectedRarity == "Todas" then selectedRarity = "OMEGA"; rarityFilterBtn.TextColor3 = RARITY_COLORS.OMEGA
+	elseif selectedRarity == "OMEGA" then selectedRarity = "Legendaria"; rarityFilterBtn.TextColor3 = RARITY_COLORS.Legendaria
+	elseif selectedRarity == "Legendaria" then selectedRarity = "Epica"; rarityFilterBtn.TextColor3 = RARITY_COLORS.Epica
+	elseif selectedRarity == "Epica" then selectedRarity = "Comun"; rarityFilterBtn.TextColor3 = RARITY_COLORS.Comun
+	else selectedRarity = "Todas"; rarityFilterBtn.TextColor3 = C.White end
+	rarityFilterBtn.Text = "Rareza de armas: [ " .. selectedRarity .. " ]"; scanWeaponsFn()
+end)
+weaponSelectBtn.MouseButton1Click:Connect(function()
+	if #detectedWeaponsList == 0 then detectedWeaponsList = {"Todas"} end
+	weaponFilterIndex = (weaponFilterIndex % #detectedWeaponsList) + 1
+	selectedWeaponName = detectedWeaponsList[weaponFilterIndex] or "Todas"
+	weaponSelectBtn.Text = "Armas: [ " .. tostring(selectedWeaponName) .. " ]"; scanWeaponsFn()
+end)
+refreshWeaponsBtn.MouseButton1Click:Connect(function() scanWeaponsFn() end)
+
+p = pages["Busqueda global"]
+sec(p, "BUSQUEDA GLOBAL (OMEGA / LEGENDARIA / EPICA)", 8)
+local globalRankBtn = btn(p, "Rango: [ Todo ]", UDim2.new(0, 8, 0, 38), UDim2.new(0.46, -10, 0, 34), C.GoldD, 0.1)
+globalRankBtn.TextSize = 11; globalRankBtn.TextColor3 = C.Gold
+
+local globalWeaponBtn = btn(p, "Arma: [ Todas ]", UDim2.new(0.46, 2, 0, 38), UDim2.new(0.54, -10, 0, 34), C.El, 0.15)
+globalWeaponBtn.TextSize = 11
+
+local globalScanBtn = btn(p, "BUSCAR AHORA", UDim2.new(0, 8, 0, 78), UDim2.new(0.50, -10, 0, 28), C.RedD, 0.1)
+globalScanBtn.TextSize = 11
+
+local globalHopBtn = btn(p, "BUSCAR EN OTRO SERVER", UDim2.new(0.50, 2, 0, 78), UDim2.new(0.50, -10, 0, 28), C.El, 0.15)
+globalHopBtn.TextSize = 10
+
+local globalStatusLbl = lbl(p, "Rango: Todo | Arma: Todas", UDim2.new(0, 8, 0, 110), UDim2.new(1, -16, 0, 20), C.Gray, 12)
+
+local globalResultsFrame = Instance.new("ScrollingFrame"); globalResultsFrame.Position = UDim2.new(0, 8, 0, 134); globalResultsFrame.Size = UDim2.new(1, -16, 0, 250)
+globalResultsFrame.BackgroundColor3 = C.El; globalResultsFrame.BackgroundTransparency = 0.35; globalResultsFrame.BorderSizePixel = 0; globalResultsFrame.ScrollBarThickness = 4
+globalResultsFrame.CanvasSize = UDim2.new(0, 0, 0, 0); globalResultsFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y; globalResultsFrame.Active = true; globalResultsFrame.ZIndex = 19; globalResultsFrame.Parent = p
+round(globalResultsFrame, 8); border(globalResultsFrame, C.Gold, 1)
+local gLayout = Instance.new("UIListLayout"); gLayout.SortOrder = Enum.SortOrder.LayoutOrder; gLayout.Padding = UDim.new(0, 6); gLayout.Parent = globalResultsFrame
+local gPad = Instance.new("UIPadding"); gPad.PaddingTop = UDim.new(0, 6); gPad.PaddingBottom = UDim.new(0, 6); gPad.PaddingLeft = UDim.new(0, 6); gPad.PaddingRight = UDim.new(0, 6); gPad.Parent = globalResultsFrame
+
+local function isAllowedGlobalRarity(rar)
+	return rar == "OMEGA" or rar == "Legendaria" or rar == "Epica"
+end
+
+local function buildGlobalWeaponsDropdownList()
+	local currentRank = GLOBAL_RANKS[globalRankIdx] or "Todo"
+	local list = {"Todas"}
+	local seen = {["Todas"] = true}
+	for _, catItem in ipairs(FULL_SPANISH_WEAPON_CATALOG) do
+		if currentRank == "Todo" or catItem.rar == currentRank then
+			if not seen[catItem.es] then
+				seen[catItem.es] = true
+				table.insert(list, catItem.es)
+			end
+		end
+	end
+	for _, otherPlr in ipairs(Players:GetPlayers()) do
+		if otherPlr ~= plr then
+			local found = {}
+			collectTools(otherPlr.Character, found); collectTools(otherPlr:FindFirstChild("Backpack"), found)
+			for _, item in ipairs(found) do
+				local esName, rar = getFriendlyToolInfo(item)
+				if isAllowedGlobalRarity(rar) and (currentRank == "Todo" or rar == currentRank) then
+					if not seen[esName] then
+						seen[esName] = true
+						table.insert(list, esName)
+					end
+				end
+			end
+		end
+	end
+	globalWeaponsList = list
+	if globalWeaponIdx > #globalWeaponsList then globalWeaponIdx = 1 end
+end
+
+local function refreshGlobalRankUi()
+	local rk = GLOBAL_RANKS[globalRankIdx] or "Todo"
+	globalRankBtn.Text = "Rango: [ " .. rk .. " ]"
+	local col = RARITY_COLORS[rk] or C.Gold
+	globalRankBtn.TextColor3 = col
+	buildGlobalWeaponsDropdownList()
+	local wSel = globalWeaponsList[globalWeaponIdx] or "Todas"
+	globalWeaponBtn.Text = "Arma: [ " .. tostring(wSel) .. " ]"
+end
+
+scanGlobalFn = function()
+	optionsPopup.Visible = false
+	activeMenuPlayer = nil
+	refreshGlobalRankUi()
+	for _, child in ipairs(globalResultsFrame:GetChildren()) do
+		if child:IsA("Frame") or child:IsA("TextLabel") then pcall(function() child:Destroy() end) end
+	end
+
+	local rk = GLOBAL_RANKS[globalRankIdx] or "Todo"
+	local wSel = globalWeaponsList[globalWeaponIdx] or "Todas"
+	local matches = {}
+
+	for _, otherPlr in ipairs(Players:GetPlayers()) do
+		if otherPlr ~= plr then
+			local found = {}
+			collectTools(otherPlr.Character, found); collectTools(otherPlr:FindFirstChild("Backpack"), found)
+			for _, item in ipairs(found) do
+				local esName, rar = getFriendlyToolInfo(item)
+				if isAllowedGlobalRarity(rar) then
+					local rankOk = (rk == "Todo") or (rar == rk)
+					local weaponOk = (wSel == "Todas") or (esName == wSel)
+					if rankOk and weaponOk then
+						table.insert(matches, {player = otherPlr, toolName = esName, toolInst = item, rarity = rar})
+					end
+				end
+			end
+		end
+	end
+
+	if #matches == 0 then
+		setStatusText(globalStatusLbl, string.format("Rango: %s | Arma: %s — EN ESTE SERVER NO HAY", rk, wSel), C.Red)
+		local emptyCard = Instance.new("Frame")
+		emptyCard.Size = UDim2.new(1, 0, 0, 88)
+		emptyCard.BackgroundColor3 = C.Panel
+		emptyCard.BackgroundTransparency = 0.2
+		emptyCard.BorderSizePixel = 0
+		emptyCard.LayoutOrder = 1
+		emptyCard.ZIndex = 20
+		emptyCard.Parent = globalResultsFrame
+		round(emptyCard, 6)
+
+		local noLbl = lbl(emptyCard, "EN ESTE SERVER NO HAY", UDim2.new(0, 12, 0, 8), UDim2.new(1, -24, 0, 24), C.Red, 14)
+		noLbl.Font = Enum.Font.GothamBold
+
+		local hopInnerBtn = btn(emptyCard, "BUSCAR EN OTRO SERVER", UDim2.new(0, 12, 0, 42), UDim2.new(1, -24, 0, 34), C.GoldD, 0.1)
+		hopInnerBtn.TextSize = 11; hopInnerBtn.TextColor3 = C.Gold
+		hopInnerBtn.MouseButton1Click:Connect(function()
+			executeServerHop(globalStatusLbl, hopInnerBtn)
+		end)
+		return
+	end
+
+	setStatusText(globalStatusLbl, string.format("Encontrados en server: %d | Rango: %s | Arma: %s", #matches, rk, wSel), C.Green)
+	for idx, entry in ipairs(matches) do
+		local row = Instance.new("Frame"); row.Size = UDim2.new(1, 0, 0, 58); row.BackgroundColor3 = C.Panel; row.BackgroundTransparency = 0.2; row.BorderSizePixel = 0; row.LayoutOrder = idx; row.ZIndex = 20; row.Parent = globalResultsFrame; round(row, 6)
+		createWeaponThumbnail(row, entry.toolInst, UDim2.new(0, 6, 0.5, -24), UDim2.fromOffset(48, 48))
+		lbl(row, string.format("[%s] %s — %s", entry.rarity, entry.toolName, entry.player.Name), UDim2.new(0, 60, 0, 0), UDim2.new(1, -156, 1, 0), RARITY_COLORS[entry.rarity] or C.White, 12)
+		attachOptionsButtonToRow(row, entry.player, globalStatusLbl)
+	end
+end
+
+globalRankBtn.MouseButton1Click:Connect(function()
+	globalRankIdx = (globalRankIdx % #GLOBAL_RANKS) + 1
+	globalWeaponIdx = 1
+	refreshGlobalRankUi()
+	scanGlobalFn()
+end)
+
+globalWeaponBtn.MouseButton1Click:Connect(function()
+	buildGlobalWeaponsDropdownList()
+	if #globalWeaponsList == 0 then globalWeaponsList = {"Todas"} end
+	globalWeaponIdx = (globalWeaponIdx % #globalWeaponsList) + 1
+	refreshGlobalRankUi()
+	scanGlobalFn()
+end)
+
+globalScanBtn.MouseButton1Click:Connect(function()
+	scanGlobalFn()
+end)
+
+globalHopBtn.MouseButton1Click:Connect(function()
+	executeServerHop(globalStatusLbl, globalHopBtn)
+end)
 
 p = pages["Visuales"]
 sec(p, "VISUALES", 8)
@@ -436,106 +1135,121 @@ p = pages["Configuracion"]
 sec(p, "APARIENCIA", 8)
 tog(p, "Lluvia 0 / 1", 38, true, function(s) rainOn = s; rain.Visible = s end)
 tog(p, "Boton flotante", 84, true, function(s) openBtn.Visible = s end)
-sec(p, "SCRIPT", 136)
-local cs = btn(p, "CERRAR SCRIPT", UDim2.new(0, 8, 0, 166), UDim2.new(0, 180, 0, 36), C.RedD, 0.15)
-cs.MouseButton1Click:Connect(closeAll)
+
+sec(p, "SERVERS", 134)
+local currentSortMode = "Asc"
+local serversSortBtn = btn(p, "Servers: ▼ Menor gente", UDim2.new(0, 8, 0, 162), UDim2.new(0.68, -10, 0, 32), C.RedD, 0.1); serversSortBtn.TextSize = 12
+local serversRefreshBtn = btn(p, "ACTUALIZAR", UDim2.new(0.68, 2, 0, 162), UDim2.new(0.32, -10, 0, 32), C.El, 0.15); serversRefreshBtn.TextSize = 11
+
+local serversListFrame = Instance.new("ScrollingFrame"); serversListFrame.Position = UDim2.new(0, 8, 0, 200); serversListFrame.Size = UDim2.new(1, -16, 0, 145)
+serversListFrame.BackgroundColor3 = C.El; serversListFrame.BackgroundTransparency = 0.35; serversListFrame.BorderSizePixel = 0; serversListFrame.ScrollBarThickness = 4
+serversListFrame.CanvasSize = UDim2.new(0, 0, 0, 0); serversListFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y; serversListFrame.Active = true; serversListFrame.ZIndex = 19; serversListFrame.Parent = p
+round(serversListFrame, 8); border(serversListFrame, C.RedD, 1)
+local sLayout = Instance.new("UIListLayout"); sLayout.SortOrder = Enum.SortOrder.LayoutOrder; sLayout.Padding = UDim.new(0, 5); sLayout.Parent = serversListFrame
+local sPad = Instance.new("UIPadding"); sPad.PaddingTop = UDim.new(0, 6); sPad.PaddingBottom = UDim.new(0, 6); sPad.PaddingLeft = UDim.new(0, 6); sPad.PaddingRight = UDim.new(0, 6); sPad.Parent = serversListFrame
+
+loadServersFn = function(sortMode)
+	currentSortMode = sortMode or currentSortMode
+	for _, child in ipairs(serversListFrame:GetChildren()) do if child:IsA("Frame") or child:IsA("TextLabel") then pcall(function() child:Destroy() end) end end
+	local loadingRow = Instance.new("Frame"); loadingRow.Size = UDim2.new(1, 0, 0, 32); loadingRow.BackgroundColor3 = C.Panel; loadingRow.BackgroundTransparency = 0.2; loadingRow.BorderSizePixel = 0; loadingRow.ZIndex = 20; loadingRow.Parent = serversListFrame; round(loadingRow, 6)
+	lbl(loadingRow, "Buscando servers...", UDim2.new(0, 10, 0, 0), UDim2.new(1, -20, 1, 0), C.Gray, 12)
+	task.spawn(function()
+		local serversFound = fetchPublicServersList(currentSortMode)
+		pcall(function() loadingRow:Destroy() end)
+		if #serversFound > 0 then
+			table.sort(serversFound, function(a, b) if currentSortMode == "Asc" then return a.playing < b.playing end; return a.playing > b.playing end)
+			for i, srv in ipairs(serversFound) do
+				local row = Instance.new("Frame"); row.Size = UDim2.new(1, 0, 0, 34); row.BackgroundColor3 = C.Panel; row.BackgroundTransparency = 0.2; row.BorderSizePixel = 0; row.LayoutOrder = i; row.ZIndex = 20; row.Parent = serversListFrame; round(row, 6)
+				local col = C.Green; if srv.playing >= (srv.maxPlayers * 0.75) then col = C.Red elseif srv.playing >= (srv.maxPlayers * 0.4) then col = COLORS.Amarillo end
+				lbl(row, string.format("%d / %d jugadores", srv.playing, srv.maxPlayers), UDim2.new(0, 10, 0, 0), UDim2.new(1, -96, 1, 0), col, 12)
+				local joinB = btn(row, "UNIRSE", UDim2.new(1, -80, 0.5, -12), UDim2.new(0, 72, 0, 24), C.RedD, 0.1); joinB.TextSize = 11
+				joinB.MouseButton1Click:Connect(function() joinB.Text = "..."; pcall(function() TeleportService:TeleportToPlaceInstance(PlaceId, srv.id, plr) end) end)
+			end
+		else
+			local errRow = Instance.new("Frame"); errRow.Size = UDim2.new(1, 0, 0, 64); errRow.BackgroundColor3 = C.Panel; errRow.BackgroundTransparency = 0.2; errRow.BorderSizePixel = 0; errRow.ZIndex = 20; errRow.Parent = serversListFrame; round(errRow, 6)
+			lbl(errRow, "Lista bloqueada por el ejecutor o sin servers.", UDim2.new(0, 10, 0, 4), UDim2.new(1, -20, 0, 20), C.Gray, 11)
+			local hopB = btn(errRow, "SALTO RAPIDO", UDim2.new(0, 10, 0, 28), UDim2.new(1, -20, 0, 28), C.RedD, 0.1); hopB.TextSize = 11
+			hopB.MouseButton1Click:Connect(function() hopB.Text = "SALTANDO..."; pcall(function() TeleportService:Teleport(PlaceId, plr) end) end)
+		end
+	end)
+end
+
+serversSortBtn.MouseButton1Click:Connect(function()
+	if currentSortMode == "Asc" then
+		currentSortMode = "Desc"
+		serversSortBtn.Text = "Servers: ▲ Mayor gente"
+	else
+		currentSortMode = "Asc"
+		serversSortBtn.Text = "Servers: ▼ Menor gente"
+	end
+	loadServersFn(currentSortMode)
+end)
+serversRefreshBtn.MouseButton1Click:Connect(function() loadServersFn(currentSortMode) end)
+
+sec(p, "SCRIPT", 356)
+local cs = btn(p, "CERRAR SCRIPT", UDim2.new(0, 8, 0, 384), UDim2.new(0, 180, 0, 36), C.RedD, 0.1); cs.MouseButton1Click:Connect(closeAll)
 
 local function setTab(name)
-    for k, v in pairs(pages) do v.Visible = (k == name) end
-    for k, b in pairs(tabBtns) do b.BackgroundColor3 = (k == name) and C.RedD or C.El end
+	optionsPopup.Visible = false
+	activeMenuPlayer = nil
+	for k, v in pairs(pages) do v.Visible = (k == name) end
+	for k, b in pairs(tabBtns) do b.BackgroundColor3 = (k == name) and C.RedD or C.El end
+	if name == "Armas" and scanWeaponsFn then scanWeaponsFn()
+	elseif name == "Busqueda global" and scanGlobalFn then scanGlobalFn()
+	elseif name == "Configuracion" and loadServersFn then loadServersFn(currentSortMode) end
 end
 for k, b in pairs(tabBtns) do b.MouseButton1Click:Connect(function() setTab(k) end) end
 
 local dragging, dStart, sPos = false, nil, nil
-top.InputBegan:Connect(function(inp)
-    if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true; dStart = inp.Position; sPos = main.Position end
-end)
-
+top.InputBegan:Connect(function(inp) if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true; dStart = inp.Position; sPos = main.Position end end)
 UIS.InputBegan:Connect(function(inp)
-    if closed then return end
-    if listeningKey then
-        if inp.UserInputType == Enum.UserInputType.Keyboard then
-            if inp.KeyCode == Enum.KeyCode.Escape then
-                listeningKey = false
-                keyBtn.Text = formatKeyLabel()
-                keyBtn.BackgroundColor3 = C.RedD
-                return
-            end
-            aimKeyType = "Keyboard"
-            aimKeyCode = inp.KeyCode
-            listeningKey = false
-            keyBtn.Text = formatKeyLabel()
-            keyBtn.BackgroundColor3 = C.RedD
-            return
-        elseif inp.UserInputType == Enum.UserInputType.MouseButton1
-            or inp.UserInputType == Enum.UserInputType.MouseButton2
-            or inp.UserInputType == Enum.UserInputType.MouseButton3 then
-            aimKeyType = "Mouse"
-            aimKeyCode = inp.UserInputType
-            listeningKey = false
-            keyBtn.Text = formatKeyLabel()
-            keyBtn.BackgroundColor3 = C.RedD
-            return
-        end
-    end
-    if isMatchingAimInput(inp) then
-        aimKeyHeld = true
-    end
+	if closed then return end
+	if listeningSilentKey then
+		if inp.UserInputType == Enum.UserInputType.Keyboard then
+			if inp.KeyCode == Enum.KeyCode.Escape then listeningSilentKey = false; silentKeyBtn.Text = formatSilentKey(); silentKeyBtn.BackgroundColor3 = C.RedD; return end
+			silentKeyType = "Keyboard"; silentKeyCode = inp.KeyCode; listeningSilentKey = false; silentKeyBtn.Text = formatSilentKey(); silentKeyBtn.BackgroundColor3 = C.RedD; return
+		elseif inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.MouseButton2 or inp.UserInputType == Enum.UserInputType.MouseButton3 then
+			silentKeyType = "Mouse"; silentKeyCode = inp.UserInputType; listeningSilentKey = false; silentKeyBtn.Text = formatSilentKey(); silentKeyBtn.BackgroundColor3 = C.RedD; return
+		end
+	end
+	if isMatchingSilentInput(inp) then silentKeyHeld = true end
 end)
-
 UIS.InputChanged:Connect(function(inp)
-    if inp.UserInputType == Enum.UserInputType.MouseMovement then
-        if dragSlider then dragSlider(inp.Position.X)
-        elseif dragging then
-            local d = inp.Position - dStart
-            main.Position = UDim2.new(sPos.X.Scale, sPos.X.Offset + d.X, sPos.Y.Scale, sPos.Y.Offset + d.Y)
-        end
-    end
+	if inp.UserInputType == Enum.UserInputType.MouseMovement then
+		if dragSlider then dragSlider(inp.Position.X)
+		elseif dragging then local d = inp.Position - dStart; main.Position = UDim2.new(sPos.X.Scale, sPos.X.Offset + d.X, sPos.Y.Scale, sPos.Y.Offset + d.Y) end
+	end
 end)
-
 UIS.InputEnded:Connect(function(inp)
-    if isMatchingAimInput(inp) then
-        aimKeyHeld = false
-    end
-    if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false; dragSlider = nil end
+	if isMatchingSilentInput(inp) then silentKeyHeld = false end
+	if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false; dragSlider = nil end
 end)
 
 openBtn.MouseButton1Click:Connect(function() main.Visible = not main.Visible end)
 closeX.MouseButton1Click:Connect(function() main.Visible = false end)
 
 RunService.RenderStepped:Connect(function(dt)
-    if closed or not gui or not gui.Parent then return end
-    local step = math.min(dt, 0.05)
-    if main.Visible and rainOn then
-        for _, d in ipairs(drops) do
-            d.y = d.y + d.s * step
-            if d.y - d.len > 520 then d.y = rng:NextNumber(-160, -20) end
-            d.ft = d.ft - step
-            local flip = false
-            if d.ft <= 0 then d.ft = rng:NextNumber(0.06, 0.16); flip = true end
-            for _, c in ipairs(d.chars) do
-                c.l.Position = UDim2.fromOffset(d.x, d.y + c.o)
-                if flip and rng:NextNumber() < 0.35 then c.l.Text = rng:NextInteger(0, 1) == 1 and "1" or "0" end
-            end
-        end
-    end
-    if spdOn or jmpOn then pcall(applyMove) end
-    if espOn or nameTagOn then pcall(syncJugadorVisuals) end
-    if specOn then pcall(syncSpec) end
-
-    if aimOn and lookOn and aimKeyHeld and not specOn then
-        local cam = workspace.CurrentCamera
-        if cam then
-            local _, aimPos = getNearestInFov(cam)
-            if aimPos then
-                local cf = cam.CFrame
-                local ag = math.clamp((105 - smVal) / 100 * step * 85, 0.78, 1)
-                cam.CFrame = cf:Lerp(CFrame.lookAt(cf.Position, aimPos), ag)
-            end
-        end
-    end
+	if closed or not gui or not gui.Parent then return end
+	local step = math.min(dt, 0.05)
+	if main.Visible and rainOn then
+		for _, d in ipairs(drops) do
+			d.y = d.y + d.s * step; if d.y - d.len > 520 then d.y = rng:NextNumber(-160, -20) end
+			d.ft = d.ft - step; local flip = false; if d.ft <= 0 then d.ft = rng:NextNumber(0.06, 0.16); flip = true end
+			for _, c in ipairs(d.chars) do
+				c.l.Position = UDim2.fromOffset(d.x, d.y + c.o)
+				if flip and rng:NextNumber() < 0.35 then c.l.Text = rng:NextInteger(0, 1) == 1 and "1" or "0" end
+			end
+		end
+	end
+	if spdOn or jmpOn then pcall(applyMove) end
+	if espOn or nameTagOn or weaponTagOn or markedPlayer then pcall(syncJugadorVisuals) end
+	if markedPlayer then pcall(updateTracerLine) else tracerLine.Visible = false end
+	if specOn then pcall(syncSpec) end
+	if isSilentActive() then
+		local cam = workspace.CurrentCamera
+		if cam and getNearestInFov(cam) then triggerAutoShot() end
+	end
 end)
 
-syncFovCircle()
-setTab("Inicio")
-print("[DominoDaFalx] Script completo y sin errores")
+syncFovCircle(); setTab("Inicio")
+print("[DominoDaFalx] Cargado sin errores")

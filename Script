@@ -65,7 +65,7 @@ local S = {
 	showFovOn = false, fovVal = 170, visTransp = 25, rainOn = true,
 	lastVisualSync = 0, VISUAL_SYNC_INTERVAL = 0.08,
 	-- Combate
-	ignoreNpcsEnabled = false, cachedTargets = {}, lastTargetsRefresh = 0, TARGETS_REFRESH_INTERVAL = 0.25,
+	ignoreNpcsEnabled = false, cachedTargets = {}, lastTargetsRefresh = 0, TARGETS_REFRESH_INTERVAL = 0.2,
 	silentEnabled = false, autoShootEnabled = false, silentKeyHeld = false, listeningSilentKey = false,
 	silentKeyBtn = nil, silentKeyType = "Keyboard", silentKeyCode = Enum.KeyCode.E,
 	aimPart = "Cabeza", silentAimMaxDist = 350,
@@ -75,7 +75,7 @@ local S = {
 	fastBulletEnabled = false, bulletDelayMs = 45, lastShotTick = 0,
 	-- Balas y Lineas extra
 	bulletTracersEnabled = true, tracerDuration = 0.28, activeTracers = {}, lastTracerSpawn = 0,
-	aimLineEnabled = true,
+	aimLineEnabled = true, currentAimPart = nil, currentAimPos = nil,
 	-- Emotes & XP
 	xpPulseOn = false, xpPulseStatusLbl = nil, lastXpPulseTick = 0,
 	emoteSpinActive = false, emoteSpinEndTick = 0, emoteSpinAngle = 0,
@@ -937,7 +937,7 @@ do
 		local dist = (endPos - startPos).Magnitude
 		if dist < 0.25 or dist > 2000 then return end
 		local now = os.clock()
-		if (now - S.lastTracerSpawn) < 0.025 then return end
+		if (now - S.lastTracerSpawn) < 0.02 then return end
 		S.lastTracerSpawn = now
 
 		pcall(function()
@@ -950,8 +950,8 @@ do
 			part.CastShadow = false
 			part.Material = Enum.Material.Neon
 			part.Color = col or C.Gold
-			part.Transparency = 0.15
-			part.Size = Vector3.new(0.08, 0.08, dist)
+			part.Transparency = 0.12
+			part.Size = Vector3.new(0.1, 0.1, dist)
 			part.CFrame = CFrame.lookAt(startPos, endPos) * CFrame.new(0, 0, -dist * 0.5)
 			part.Parent = workspace
 
@@ -1066,10 +1066,10 @@ do
 		local vp = cam.ViewportSize
 		local startPos = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
 		local delta = Vector2.new(sp.X, sp.Y) - startPos
-		if delta.Magnitude < 3 then aimSnapLine.Visible = false; return end
+		if delta.Magnitude < 2 then aimSnapLine.Visible = false; return end
 		aimSnapLine.BackgroundColor3 = Fns.isSilentActive() and C.Green or C.RedBright
 		aimSnapLine.Position = UDim2.fromOffset(startPos.X, startPos.Y)
-		aimSnapLine.Size = UDim2.fromOffset(delta.Magnitude, 1.5)
+		aimSnapLine.Size = UDim2.fromOffset(delta.Magnitude, 2)
 		aimSnapLine.Rotation = math.deg(math.atan2(delta.Y, delta.X))
 		aimSnapLine.Visible = true
 	end
@@ -1181,7 +1181,7 @@ do
 		if S.closed then return end; S.closed = true; Fns.cleanupSpinEmote(); Fns.clearAllTracers()
 		S.espOn = false; S.nameTagOn = false; S.weaponTagOn = false; S.specOn = false; S.xpPulseOn = false
 		S.silentEnabled = false; S.autoShootEnabled = false; S.normalAimEnabled = false; S.fastBulletEnabled = false
-		S.bulletTracersEnabled = false; S.aimLineEnabled = false
+		S.bulletTracersEnabled = false; S.aimLineEnabled = false; S.currentAimPart = nil; S.currentAimPos = nil
 		S.silentKeyHeld = false; S.normalAimKeyHeld = false; S.showFovOn = false; S.markedPlayer = nil; S.activeMenuPlayer = nil
 		fovFrame.Visible = false; tracerLine.Visible = false; aimSnapLine.Visible = false; miniBall.Visible = false
 		if S.optionsPopup then S.optionsPopup.Visible = false end
@@ -1191,7 +1191,7 @@ do
 	end
 end
 
--- Combate (Silent Aim mejorado + Aim Normal + Auto Disparar + Bala Rápida + Tracers)
+-- Combate (Silent Aim + Mouse Hook + Auto Fire estricto + Tracers hacia la linea/objetivo)
 do
 	local function fmtKey(kt, kc)
 		if not kt or kt == "None" or not kc then return "Siempre (Sin tecla)" end
@@ -1249,28 +1249,36 @@ do
 		end)
 	end
 
-	Fns.triggerAutoShot = function(precomputedPart)
-		if S.closed or S.specOn then return end
-		local silentFiring = Fns.isSilentActive() and (S.autoShootEnabled or S.fastBulletEnabled)
-		local normalFiring = Fns.isNormalAimActive() and S.fastBulletEnabled
+	-- Solo dispara automáticamente si Auto Disparar está ON y hay objetivo válido
+	Fns.triggerAutoShot = function(precomputedPart, precomputedPos)
+		if S.closed or S.specOn or not S.autoShootEnabled then return end
+		local silentFiring = Fns.isSilentActive()
+		local normalFiring = Fns.isNormalAimActive()
 		if not silentFiring and not normalFiring then return end
 		local targetPart = precomputedPart
-		if not targetPart then local cam = workspace.CurrentCamera; if not cam then return end; targetPart = Fns.getBestTargetInFov(cam, Fns.isSilentActive() and S.aimPart or S.normalAimPart, nil, Fns.isSilentActive() and S.silentAimMaxDist or S.normalAimMaxDist) end
+		local aimPos = precomputedPos
+		if not targetPart then
+			local cam = workspace.CurrentCamera
+			if not cam then return end
+			targetPart, aimPos = Fns.getBestTargetInFov(cam, silentFiring and S.aimPart or S.normalAimPart, nil, silentFiring and S.silentAimMaxDist or S.normalAimMaxDist)
+		end
 		if not targetPart or not targetPart.Parent then return end
-		local intervalSec = S.fastBulletEnabled and math.max(0.03, S.bulletDelayMs / 1000) or 0.1
+		aimPos = aimPos or targetPart.Position
+		local intervalSec = S.fastBulletEnabled and math.max(0.03, S.bulletDelayMs / 1000) or 0.12
 		local now = os.clock(); if now - S.lastShotTick < intervalSec then return end; S.lastShotTick = now
 		pcall(function()
 			local cam = workspace.CurrentCamera
-			Fns.spawnBulletTracer(Fns.getShotOriginPos(cam), targetPart.Position, Fns.isSilentActive() and C.Green or C.RedBright)
-			if typeof(mouse1press) == "function" and typeof(mouse1release) == "function" then mouse1press(); task.delay(math.min(0.015, intervalSec * 0.35), function() pcall(mouse1release) end)
-			elseif typeof(mouse1click) == "function" then mouse1click()
-			else local tool = plr.Character and plr.Character:FindFirstChildOfClass("Tool"); if tool and typeof(tool.Activate) == "function" then tool:Activate() end end
+			Fns.spawnBulletTracer(Fns.getShotOriginPos(cam), aimPos, silentFiring and C.Green or C.RedBright)
+			if typeof(mouse1press) == "function" and typeof(mouse1release) == "function" then
+				mouse1press()
+				task.delay(math.min(0.015, intervalSec * 0.35), function() pcall(mouse1release) end)
+			elseif typeof(mouse1click) == "function" then
+				mouse1click()
+			else
+				local tool = plr.Character and plr.Character:FindFirstChildOfClass("Tool")
+				if tool and typeof(tool.Activate) == "function" then tool:Activate() end
+			end
 		end)
-	end
-
-	local function isCombatRemoteName(nameStr)
-		local l = tostring(nameStr or ""):lower()
-		return l:find("hit") or l:find("shoot") or l:find("fire") or l:find("bullet") or l:find("damage") or l:find("gun") or l:find("attack") or l:find("ray")
 	end
 
 	local function redirectArgsTowardTarget(args, targetPart, aimPos)
@@ -1306,9 +1314,12 @@ do
 			local method = getnamecallmethod(); local mStr = tostring(method)
 			if not S.closed and Fns.isSilentActive() then
 				local cam = workspace.CurrentCamera
-				local targetPart, aimPos = Fns.getBestTargetInFov(cam, S.aimPart, nil, S.silentAimMaxDist)
+				local targetPart, aimPos = S.currentAimPart, S.currentAimPos
+				if not targetPart or not targetPart.Parent then
+					targetPart, aimPos = Fns.getBestTargetInFov(cam, S.aimPart, nil, S.silentAimMaxDist)
+				end
 				if targetPart and aimPos then
-					if (mStr == "FireServer" or mStr == "InvokeServer") and isCombatRemoteName(tostring(self)) then
+					if mStr == "FireServer" or mStr == "InvokeServer" then
 						local args = {...}
 						if redirectArgsTowardTarget(args, targetPart, aimPos) then
 							Fns.spawnBulletTracer(Fns.getShotOriginPos(cam), aimPos, C.Green)
@@ -1336,6 +1347,28 @@ do
 				end
 			end
 			return oldNamecall(self, ...)
+		end)
+
+		local oldIndex
+		oldIndex = hookmetamethod(game, "__index", function(self, idx)
+			if not S.closed and Fns.isSilentActive() then
+				local targetPart, aimPos = S.currentAimPart, S.currentAimPos
+				if targetPart and targetPart.Parent and aimPos and typeof(self) == "Instance" and self:IsA("Mouse") then
+					if idx == "Hit" then
+						return CFrame.lookAt(aimPos, aimPos + ((aimPos - (workspace.CurrentCamera and workspace.CurrentCamera.CFrame.Position or Vector3.zero)).Unit))
+					elseif idx == "Target" then
+						return targetPart
+					elseif idx == "UnitRay" then
+						local cam = workspace.CurrentCamera
+						local origin = cam and cam.CFrame.Position or Vector3.zero
+						local dir = aimPos - origin
+						if dir.Magnitude > 0.001 then
+							return Ray.new(origin, dir.Unit)
+						end
+					end
+				end
+			end
+			return oldIndex(self, idx)
 		end)
 	end)
 end
@@ -1836,9 +1869,12 @@ do
 		if Fns.isMatchingNormalAimInput(inp) then S.normalAimKeyHeld = true; Fns.syncFov() end
 		if inp.UserInputType == Enum.UserInputType.MouseButton1 and S.bulletTracersEnabled and not S.listeningSilentKey and not S.listeningNormalKey then
 			local cam = workspace.CurrentCamera
-			local pt, pos = Fns.getBestTargetInFov(cam, S.aimPart, nil, S.silentAimMaxDist)
-			if pt and pos and Fns.isSilentActive() then
-				Fns.spawnBulletTracer(Fns.getShotOriginPos(cam), pos, C.Green)
+			local pt, pos = S.currentAimPart, S.currentAimPos
+			if not pt or not pos then
+				pt, pos = Fns.getBestTargetInFov(cam, S.aimPart, nil, S.silentAimMaxDist)
+			end
+			if pt and pos then
+				Fns.spawnBulletTracer(Fns.getShotOriginPos(cam), pos, Fns.isSilentActive() and C.Green or C.Gold)
 			end
 		end
 	end)
@@ -1899,18 +1935,33 @@ do
 		if S.markedPlayer then pcall(Fns.updateTracer) else tracerLine.Visible = false end
 		Fns.syncFov()
 
-		local cam = workspace.CurrentCamera; local activeTargetPart = nil
-		if cam then
+		local cam = workspace.CurrentCamera
+		local activeTargetPart, activeTargetPos = nil, nil
+		if cam and not S.specOn then
 			if Fns.isNormalAimActive() then
 				local targetPart, aimPos, targetChar = Fns.getBestTargetInFov(cam, S.normalAimPart, S.lockedNormalTargetChar, S.normalAimMaxDist)
 				S.lockedNormalTargetChar = targetChar
-				if targetPart and aimPos then activeTargetPart = targetPart; Fns.applyNormalAim(cam, aimPos, step) end
-			else S.lockedNormalTargetChar = nil end
-			if not activeTargetPart and Fns.isSilentActive() then activeTargetPart = Fns.getBestTargetInFov(cam, S.aimPart, nil, S.silentAimMaxDist) end
-			Fns.updateAimLine(activeTargetPart)
-			Fns.triggerAutoShot(activeTargetPart)
-		else
-			aimSnapLine.Visible = false
+				if targetPart and aimPos then
+					activeTargetPart, activeTargetPos = targetPart, aimPos
+					Fns.applyNormalAim(cam, aimPos, step)
+				end
+			else
+				S.lockedNormalTargetChar = nil
+			end
+
+			local silentPart, silentPos = Fns.getBestTargetInFov(cam, S.aimPart, nil, S.silentAimMaxDist)
+			if Fns.isSilentActive() and silentPart and silentPos then
+				activeTargetPart, activeTargetPos = silentPart, silentPos
+			elseif not activeTargetPart and (S.silentEnabled or S.normalAimEnabled or S.showFovOn) then
+				activeTargetPart, activeTargetPos = silentPart, silentPos
+			end
+		end
+
+		S.currentAimPart = activeTargetPart
+		S.currentAimPos = activeTargetPos
+		Fns.updateAimLine(activeTargetPart)
+		if S.autoShootEnabled then
+			Fns.triggerAutoShot(activeTargetPart, activeTargetPos)
 		end
 	end)
 

@@ -1,4 +1,4 @@
--- DominoDaFalx | Compacto (Busqueda Global + Auto-Queue Re-armable + Inventario Desplegable por Jugador)
+-- DominoDaFalx | Compacto (Logo CoolText + Pestana Emotes + Mano Flexionada + Velocidad 1200)
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -7,6 +7,8 @@ local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local GITHUB_RAW_URL = "https://raw.githubusercontent.com/anonimonro3-hash/dominodafalx-script/refs/heads/main/Script"
+local LOGO_URL = "https://images.cooltext.com/5767515.png"
+local LOGO_IMAGE_ID = "" -- Opcional: pone "rbxassetid://TU_ID" si lo subis a Roblox
 
 local plr = Players.LocalPlayer
 local pGui = plr:WaitForChild("PlayerGui")
@@ -61,22 +63,13 @@ local function queueScriptOnNextServer(forceRearm)
 		or (syn and typeof(syn.queue_on_teleport) == "function" and syn.queue_on_teleport)
 		or (typeof(queueonteleport) == "function" and queueonteleport)
 
-	if not qot then
-		warn("[DominoDaFalx] queue_on_teleport no disponible en este ejecutor")
-		return false
-	end
+	if not qot then return false end
 
 	local env = (typeof(getgenv) == "function" and getgenv()) or _G
-	if type(GITHUB_RAW_URL) ~= "string" or not GITHUB_RAW_URL:match("^https?://") then
-		warn("[DominoDaFalx] GITHUB_RAW_URL vacia o invalida")
-		return false
-	end
+	if type(GITHUB_RAW_URL) ~= "string" or not GITHUB_RAW_URL:match("^https?://") then return false end
 
 	env.DominoDaFalxRawUrl = GITHUB_RAW_URL
-
-	if env._DominoQueuedForNextHop and not forceRearm then
-		return true
-	end
+	if env._DominoQueuedForNextHop and not forceRearm then return true end
 
 	local codeToRun = string.format([[
 		task.spawn(function()
@@ -85,37 +78,19 @@ local function queueScriptOnNextServer(forceRearm)
 			if not game:IsLoaded() then game.Loaded:Wait() end
 			task.wait(2.5)
 			local url = g.DominoDaFalxRawUrl or %q
-			local ok, src = pcall(function()
-				return game:HttpGet(url, true)
-			end)
+			local ok, src = pcall(function() return game:HttpGet(url, true) end)
 			if not ok or type(src) ~= "string" or #src == 0 then
-				ok, src = pcall(function()
-					return game:HttpGet(url)
-				end)
+				ok, src = pcall(function() return game:HttpGet(url) end)
 			end
 			if ok and type(src) == "string" and #src > 0 then
-				local fn, loadErr = loadstring(src)
-				if fn then
-					local runOk, runErr = pcall(fn)
-					if not runOk then
-						warn("[DominoDaFalx] Error al ejecutar script en nuevo server:", runErr)
-					end
-				else
-					warn("[DominoDaFalx] Error al compilar script:", loadErr)
-				end
-			else
-				warn("[DominoDaFalx] No se pudo descargar el script desde RAW:", src)
+				local fn = loadstring(src)
+				if fn then pcall(fn) end
 			end
 		end)
 	]], GITHUB_RAW_URL)
 
 	local ok = pcall(qot, codeToRun)
-	if ok then
-		env._DominoQueuedForNextHop = true
-		print("[DominoDaFalx] Auto-ejecucion encolada para el proximo server")
-	else
-		warn("[DominoDaFalx] Fallo al llamar a queue_on_teleport")
-	end
+	if ok then env._DominoQueuedForNextHop = true end
 	return ok == true
 end
 
@@ -131,9 +106,7 @@ local function buildCharacterData(modelOrPlr, isPlr)
 	local foot = c:FindFirstChild("LeftFoot") or c:FindFirstChild("RightFoot") or c:FindFirstChild("Left Leg") or c:FindFirstChild("Right Leg")
 	return {
 		plr = isPlr and modelOrPlr or nil,
-		char = c,
-		hum = h,
-		root = r,
+		char = c, hum = h, root = r,
 		head = (hd and hd:IsA("BasePart")) and hd or r,
 		chest = (torso and torso:IsA("BasePart")) and torso or r,
 		foot = (foot and foot:IsA("BasePart")) and foot or nil,
@@ -141,14 +114,9 @@ local function buildCharacterData(modelOrPlr, isPlr)
 	}
 end
 
-local function getHuman(p)
-	return buildCharacterData(p, true)
-end
+local function getHuman(p) return buildCharacterData(p, true) end
 
-local cachedTargets = {}
-local lastTargetsRefresh = 0
-local TARGETS_REFRESH_INTERVAL = 0.25
-local ignoreNpcsEnabled = false
+local cachedTargets, lastTargetsRefresh, TARGETS_REFRESH_INTERVAL, ignoreNpcsEnabled = {}, 0, 0.25, false
 
 local function collectAllTargets(forceRefresh, excludeNpcs)
 	local now = os.clock()
@@ -156,28 +124,19 @@ local function collectAllTargets(forceRefresh, excludeNpcs)
 		local validList = {}
 		for _, hd in ipairs(cachedTargets) do
 			if hd and hd.char and hd.char.Parent and hd.hum and hd.hum.Health > 0 and hd.root and hd.root.Parent then
-				if not (excludeNpcs and hd.isNpc) then
-					table.insert(validList, hd)
-				end
+				if not (excludeNpcs and hd.isNpc) then table.insert(validList, hd) end
 			end
 		end
-		if #validList > 0 then
-			return validList
-		end
+		if #validList > 0 then return validList end
 	end
 
-	local list = {}
-	local seenChars = {}
-	local myChar = plr.Character
+	local list, seenChars, myChar = {}, {}, plr.Character
 	if myChar then seenChars[myChar] = true end
 
 	for _, p in ipairs(Players:GetPlayers()) do
 		if p ~= plr then
 			local hd = buildCharacterData(p, true)
-			if hd and not seenChars[hd.char] then
-				seenChars[hd.char] = true
-				table.insert(list, hd)
-			end
+			if hd and not seenChars[hd.char] then seenChars[hd.char] = true; table.insert(list, hd) end
 		end
 	end
 
@@ -186,10 +145,7 @@ local function collectAllTargets(forceRefresh, excludeNpcs)
 			local mdl = desc.Parent
 			if mdl and mdl:IsA("Model") and not seenChars[mdl] and mdl ~= myChar then
 				local npcData = buildCharacterData(mdl, false)
-				if npcData then
-					seenChars[mdl] = true
-					table.insert(list, npcData)
-				end
+				if npcData then seenChars[mdl] = true; table.insert(list, npcData) end
 			end
 		end
 	end
@@ -199,11 +155,7 @@ local function collectAllTargets(forceRefresh, excludeNpcs)
 
 	if excludeNpcs then
 		local filtered = {}
-		for _, hd in ipairs(list) do
-			if not hd.isNpc then
-				table.insert(filtered, hd)
-			end
-		end
+		for _, hd in ipairs(list) do if not hd.isNpc then table.insert(filtered, hd) end end
 		return filtered
 	end
 	return list
@@ -219,42 +171,24 @@ end
 local GLOBAL_RANKS = {"Todo", "OMEGA", "Legendaria", "Epica"}
 
 local FULL_SPANISH_WEAPON_CATALOG = {
-	{es = "Francotirador", rar = "OMEGA"},
-	{es = "Francotirador AWP", rar = "OMEGA"},
-	{es = "Ametralladora M249", rar = "OMEGA"},
-	{es = "Revolver Anaconda", rar = "OMEGA"},
-	{es = "Arma OMEGA", rar = "OMEGA"},
-	{es = "Lanzagranadas", rar = "Legendaria"},
-	{es = "Lanzacohetes", rar = "Legendaria"},
-	{es = "Lanzacohetes RPG", rar = "Legendaria"},
-	{es = "Rifle AK-47", rar = "Legendaria"},
-	{es = "Rifle M4A1", rar = "Legendaria"},
-	{es = "Rifle M16", rar = "Legendaria"},
-	{es = "Rifle AUG", rar = "Legendaria"},
-	{es = "Subfusil MP5", rar = "Legendaria"},
-	{es = "Escopeta Remington", rar = "Legendaria"},
-	{es = "Ballesta", rar = "Legendaria"},
-	{es = "Katana", rar = "Legendaria"},
-	{es = "Cuchillo tactico", rar = "Legendaria"},
-	{es = "Pala oxidada", rar = "Legendaria"},
-	{es = "Pala", rar = "Legendaria"},
-	{es = "Hacha", rar = "Legendaria"},
-	{es = "Calabaza explosiva", rar = "Legendaria"},
-	{es = "Cana de pescar definitiva", rar = "Legendaria"},
-	{es = "Escopeta doble canon", rar = "Epica"},
-	{es = "Escopeta", rar = "Epica"},
-	{es = "Rifle", rar = "Epica"},
-	{es = "Subfusil", rar = "Epica"},
-	{es = "Subfusil Draco", rar = "Epica"},
-	{es = "Subfusil Escorpion", rar = "Epica"},
-	{es = "Subfusil Uzi", rar = "Epica"},
-	{es = "Revolver Python", rar = "Epica"},
-	{es = "Lanzallamas", rar = "Epica"},
-	{es = "Granada", rar = "Epica"},
-	{es = "Cuchillo de combate", rar = "Epica"},
-	{es = "Machete", rar = "Epica"},
-	{es = "Espada", rar = "Epica"},
-	{es = "Cana de pescar avanzada", rar = "Epica"},
+	{es = "Francotirador", rar = "OMEGA"}, {es = "Francotirador AWP", rar = "OMEGA"},
+	{es = "Ametralladora M249", rar = "OMEGA"}, {es = "Revolver Anaconda", rar = "OMEGA"},
+	{es = "Arma OMEGA", rar = "OMEGA"}, {es = "Lanzagranadas", rar = "Legendaria"},
+	{es = "Lanzacohetes", rar = "Legendaria"}, {es = "Lanzacohetes RPG", rar = "Legendaria"},
+	{es = "Rifle AK-47", rar = "Legendaria"}, {es = "Rifle M4A1", rar = "Legendaria"},
+	{es = "Rifle M16", rar = "Legendaria"}, {es = "Rifle AUG", rar = "Legendaria"},
+	{es = "Subfusil MP5", rar = "Legendaria"}, {es = "Escopeta Remington", rar = "Legendaria"},
+	{es = "Ballesta", rar = "Legendaria"}, {es = "Katana", rar = "Legendaria"},
+	{es = "Cuchillo tactico", rar = "Legendaria"}, {es = "Pala oxidada", rar = "Legendaria"},
+	{es = "Pala", rar = "Legendaria"}, {es = "Hacha", rar = "Legendaria"},
+	{es = "Calabaza explosiva", rar = "Legendaria"}, {es = "Cana de pescar definitiva", rar = "Legendaria"},
+	{es = "Escopeta doble canon", rar = "Epica"}, {es = "Escopeta", rar = "Epica"},
+	{es = "Rifle", rar = "Epica"}, {es = "Subfusil", rar = "Epica"},
+	{es = "Subfusil Draco", rar = "Epica"}, {es = "Subfusil Escorpion", rar = "Epica"},
+	{es = "Subfusil Uzi", rar = "Epica"}, {es = "Revolver Python", rar = "Epica"},
+	{es = "Lanzallamas", rar = "Epica"}, {es = "Granada", rar = "Epica"},
+	{es = "Cuchillo de combate", rar = "Epica"}, {es = "Machete", rar = "Epica"},
+	{es = "Espada", rar = "Epica"}, {es = "Cana de pescar avanzada", rar = "Epica"},
 	{es = "Cana de pescar profesional", rar = "Epica"}
 }
 
@@ -369,14 +303,9 @@ local function translateVisualSpanish(rawName, toolInst)
 	local s = tostring(rawName or "Item"):gsub("_", " "):gsub("%-", " "):gsub("^%s+", ""):gsub("%s+$", "")
 	local l = s:lower()
 
-	if ExactPhraseMap[l] then
-		return ExactPhraseMap[l].es, ExactPhraseMap[l].rar
-	end
-
+	if ExactPhraseMap[l] then return ExactPhraseMap[l].es, ExactPhraseMap[l].rar end
 	for phrase, info in pairs(ExactPhraseMap) do
-		if #phrase >= 4 and l:find(phrase, 1, true) then
-			return info.es, info.rar
-		end
+		if #phrase >= 4 and l:find(phrase, 1, true) then return info.es, info.rar end
 	end
 
 	if s == "" or s:match("^%d+$") or #s <= 2 then
@@ -388,25 +317,16 @@ local function translateVisualSpanish(rawName, toolInst)
 	local words = {}
 	for w in s:gmatch("%S+") do
 		local lw = w:lower()
-		if lw:match("^%d+$") then
-			table.insert(words, "#" .. lw)
-		else
-			table.insert(words, WordTranslations[lw] or w)
-		end
+		if lw:match("^%d+$") then table.insert(words, "#" .. lw) else table.insert(words, WordTranslations[lw] or w) end
 	end
 
 	local joined = table.concat(words, " ")
 	joined = joined:gsub("^cana de pescar", "Cana de pescar"):gsub("^cana ", "Cana ")
-	if #joined > 0 then
-		joined = joined:sub(1, 1):upper() .. joined:sub(2)
-	end
+	if #joined > 0 then joined = joined:sub(1, 1):upper() .. joined:sub(2) end
 
 	local rar = "Comun"
 	for phrase, info in pairs(ExactPhraseMap) do
-		if #phrase >= 3 and joined:lower():find(phrase, 1, true) then
-			rar = info.rar
-			break
-		end
+		if #phrase >= 3 and joined:lower():find(phrase, 1, true) then rar = info.rar; break end
 	end
 	return joined, rar
 end
@@ -418,17 +338,11 @@ local function getFriendlyToolInfo(tool)
 	local keys = {"WeaponName", "DisplayName", "ItemName", "Title", "GunName", "RealName", "Weapon", "Type"}
 	for _, k in ipairs(keys) do
 		local ok, attr = pcall(function() return tool:GetAttribute(k) end)
-		if ok and type(attr) == "string" and attr ~= "" then
-			specificName = attr; break
-		end
+		if ok and type(attr) == "string" and attr ~= "" then specificName = attr; break end
 		local sv = tool:FindFirstChild(k, true)
-		if sv and sv:IsA("StringValue") and sv.Value ~= "" then
-			specificName = sv.Value; break
-		end
+		if sv and sv:IsA("StringValue") and sv.Value ~= "" then specificName = sv.Value; break end
 	end
-	if not specificName and tool:IsA("Tool") and tool.ToolTip ~= "" then
-		specificName = tool.ToolTip
-	end
+	if not specificName and tool:IsA("Tool") and tool.ToolTip ~= "" then specificName = tool.ToolTip end
 
 	local candidate = specificName or rawName
 	local esName, rarity = translateVisualSpanish(candidate, tool)
@@ -441,6 +355,32 @@ end
 
 local function round(o, r) local u = Instance.new("UICorner"); u.CornerRadius = UDim.new(0, r or 8); u.Parent = o end
 local function border(o, col, t) local s = Instance.new("UIStroke"); s.Color = col or C.Red; s.Thickness = t or 1; s.Parent = o end
+
+local function resolveLogoAssetId()
+	if type(LOGO_IMAGE_ID) == "string" and LOGO_IMAGE_ID:match("^rbxassetid://%d+") then
+		return LOGO_IMAGE_ID
+	end
+	if type(LOGO_URL) == "string" and LOGO_URL:match("^https?://") then
+		local req = (syn and syn.request) or (http and http.request) or request
+		local wf = (typeof(writefile) == "function" and writefile) or (syn and typeof(syn.writefile) == "function" and syn.writefile)
+		local gca = (typeof(getcustomasset) == "function" and getcustomasset)
+			or (typeof(getsynasset) == "function" and getsynasset)
+			or (syn and typeof(syn.getcustomasset) == "function" and syn.getcustomasset)
+		if req and wf and gca then
+			local ok, res = pcall(req, { Url = LOGO_URL, Method = "GET" })
+			if ok and type(res) == "table" and type(res.Body) == "string" and #res.Body > 0 then
+				local fileName = "dominodafalx_logo_5767515.png"
+				if pcall(wf, fileName, res.Body) then
+					local aOk, assetStr = pcall(gca, fileName)
+					if aOk and type(assetStr) == "string" and assetStr ~= "" then
+						return assetStr
+					end
+				end
+			end
+		end
+	end
+	return ""
+end
 
 local function createWeaponThumbnail(parent, toolInst, pos, size)
 	local box = Instance.new("Frame")
@@ -577,21 +517,37 @@ for i = 1, 20 do
 	table.insert(drops, {x = x, y = y0, s = spd, len = len * 14, chars = chars, ft = rng:NextNumber(0.06, 0.16)})
 end
 
-local top = Instance.new("Frame"); top.Size = UDim2.new(1, 0, 0, 55); top.BackgroundColor3 = C.Side; top.BackgroundTransparency = 0.25; top.BorderSizePixel = 0; top.Active = true; top.ZIndex = 16; top.Parent = main
-lbl(top, "DominoDaFalx", UDim2.new(0, 18, 0, 6), UDim2.new(0, 260, 0, 26), C.Red, 20)
-lbl(top, "SOLARA USER MODE", UDim2.new(0, 18, 0, 31), UDim2.new(0, 250, 0, 17), C.Gray, 10)
-lbl(top, "ONLINE", UDim2.new(1, -135, 0, 18), UDim2.new(0, 80, 0, 20), C.Green, 11)
-local closeX = btn(top, "X", UDim2.new(1, -45, 0, 10), UDim2.new(0, 34, 0, 34), C.RedD, 0.1); closeX.ZIndex = 30
+local top = Instance.new("Frame"); top.Size = UDim2.new(1, 0, 0, 58); top.BackgroundColor3 = C.Side; top.BackgroundTransparency = 0.25; top.BorderSizePixel = 0; top.Active = true; top.ZIndex = 16; top.Parent = main
 
-local side = Instance.new("ScrollingFrame"); side.Position = UDim2.new(0, 0, 0, 55); side.Size = UDim2.new(0, 170, 1, -55)
+local logoImg = Instance.new("ImageLabel")
+logoImg.Name = "DominoLogoImage"
+logoImg.Position = UDim2.new(0, 14, 0, 4)
+logoImg.Size = UDim2.new(0, 235, 0, 36)
+logoImg.BackgroundTransparency = 1
+logoImg.ScaleType = Enum.ScaleType.Fit
+logoImg.ZIndex = 20
+logoImg.Parent = top
+
+task.spawn(function()
+	local resolvedAsset = resolveLogoAssetId()
+	if resolvedAsset ~= "" and logoImg and logoImg.Parent then
+		logoImg.Image = resolvedAsset
+	end
+end)
+
+lbl(top, "SOLARA USER MODE", UDim2.new(0, 18, 0, 39), UDim2.new(0, 250, 0, 15), C.Gray, 10)
+lbl(top, "ONLINE", UDim2.new(1, -135, 0, 19), UDim2.new(0, 80, 0, 20), C.Green, 11)
+local closeX = btn(top, "X", UDim2.new(1, -45, 0, 12), UDim2.new(0, 34, 0, 34), C.RedD, 0.1); closeX.ZIndex = 30
+
+local side = Instance.new("ScrollingFrame"); side.Position = UDim2.new(0, 0, 0, 58); side.Size = UDim2.new(0, 170, 1, -58)
 side.BackgroundColor3 = C.Side; side.BackgroundTransparency = 0.25; side.BorderSizePixel = 0; side.ScrollBarThickness = 2
 side.CanvasSize = UDim2.new(0, 0, 0, 0); side.AutomaticCanvasSize = Enum.AutomaticSize.Y; side.Active = true; side.ZIndex = 16; side.Parent = main
 local sp = Instance.new("UIPadding"); sp.PaddingTop = UDim.new(0, 10); sp.PaddingBottom = UDim.new(0, 10); sp.PaddingLeft = UDim.new(0, 8); sp.PaddingRight = UDim.new(0, 8); sp.Parent = side
 local sl = Instance.new("UIListLayout"); sl.FillDirection = Enum.FillDirection.Vertical; sl.SortOrder = Enum.SortOrder.LayoutOrder; sl.Padding = UDim.new(0, 8); sl.Parent = side
 
-local tabNames = {"Inicio", "Movimiento", "Jugador", "Combate", "Armas", "Inventario", "Busqueda global", "Visuales", "Configuracion"}
+local tabNames = {"Inicio", "Movimiento", "Jugador", "Emotes", "Combate", "Armas", "Inventario", "Busqueda global", "Visuales", "Configuracion"}
 local pages, tabBtns = {}, {}
-local content = Instance.new("Frame"); content.Position = UDim2.new(0, 180, 0, 65); content.Size = UDim2.new(1, -190, 1, -75)
+local content = Instance.new("Frame"); content.Position = UDim2.new(0, 180, 0, 68); content.Size = UDim2.new(1, -190, 1, -78)
 content.BackgroundColor3 = C.Panel; content.BackgroundTransparency = 0.35; content.BorderSizePixel = 0; content.Active = false; content.ZIndex = 15; content.Parent = main
 round(content, 10); border(content, C.RedD, 1)
 
@@ -604,8 +560,10 @@ for i, name in ipairs(tabNames) do
 	local pad = Instance.new("UIPadding"); pad.PaddingLeft = UDim.new(0, 12); pad.Parent = b; tabBtns[name] = b
 end
 
-local spdOn, spdVal, jmpOn, jmpVal = false, 110, false, 75
+local spdOn, spdVal, jmpOn, jmpVal = false, 250, false, 75
 local xpPulseOn, xpPulseStatusLbl, lastXpPulseTick = false, nil, 0
+local emoteSpinActive, emoteSpinEndTick, emoteSpinAngle = false, 0, 0
+local emoteSpinModel, emoteHiddenParts, emoteSavedJoints, emoteStatusLbl, emoteSpinBtn = nil, {}, {}, nil, nil
 local espOn, nameTagOn, weaponTagOn, espColName = false, false, false, "Celeste"
 local hls, nameTags, weaponTags = {}, {}, {}
 local markedPlayer, lineEnabled = nil, true
@@ -626,7 +584,7 @@ local selectedRarity, selectedWeaponName, detectedWeaponsList, weaponFilterIndex
 local globalRankIdx, globalWeaponIdx, globalWeaponsList = 1, 1, {"Todas"}
 local cachedPublicServers = {}
 local expandedInventoryPlayers = {}
-local scanWeaponsFn, scanInventoryFn, scanGlobalFn, loadServersFn, hopToOtherServerFn, refreshOptionsMenuFn = nil, nil, nil, nil, nil, nil
+local scanWeaponsFn, scanInventoryFn, scanGlobalFn, loadServersFn, refreshOptionsMenuFn = nil, nil, nil, nil, nil
 local activeMenuPlayer = nil
 
 pcall(function()
@@ -647,46 +605,23 @@ tracerGui.Name = "DominoTracerGui"; tracerGui.ResetOnSpawn = false; tracerGui.Ig
 tracerGui.DisplayOrder = 998; tracerGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; tracerGui.Parent = pGui
 
 local tracerLine = Instance.new("Frame")
-tracerLine.Name = "TargetTracerLine"
-tracerLine.AnchorPoint = Vector2.new(0, 0.5)
-tracerLine.BackgroundColor3 = C.Gold
-tracerLine.BorderSizePixel = 0
-tracerLine.Visible = false
-tracerLine.ZIndex = 2
-tracerLine.Parent = tracerGui
+tracerLine.Name = "TargetTracerLine"; tracerLine.AnchorPoint = Vector2.new(0, 0.5)
+tracerLine.BackgroundColor3 = C.Gold; tracerLine.BorderSizePixel = 0; tracerLine.Visible = false; tracerLine.ZIndex = 2; tracerLine.Parent = tracerGui
 
 local function updateTracerLine()
-	if closed or not lineEnabled or not markedPlayer or markedPlayer == plr then
-		tracerLine.Visible = false
-		return
-	end
-	local myHd = getHuman(plr)
-	local targetHd = getHuman(markedPlayer)
-	local cam = workspace.CurrentCamera
-	if not myHd or not myHd.root or not targetHd or not targetHd.root or not cam then
-		tracerLine.Visible = false
-		return
-	end
-	local distStuds = (targetHd.root.Position - myHd.root.Position).Magnitude
-	if distStuds > MAX_LINE_DISTANCE then
-		tracerLine.Visible = false
-		return
-	end
+	if closed or not lineEnabled or not markedPlayer or markedPlayer == plr then tracerLine.Visible = false; return end
+	local myHd, targetHd, cam = getHuman(plr), getHuman(markedPlayer), workspace.CurrentCamera
+	if not myHd or not myHd.root or not targetHd or not targetHd.root or not cam then tracerLine.Visible = false; return end
+	if (targetHd.root.Position - myHd.root.Position).Magnitude > MAX_LINE_DISTANCE then tracerLine.Visible = false; return end
 	local vpSize = cam.ViewportSize
 	local startPos = Vector2.new(vpSize.X * 0.5, 0)
 	local chestPart = (targetHd.chest and targetHd.chest.Parent) and targetHd.chest or targetHd.root
 	local chestScreen, onScreen = cam:WorldToViewportPoint(chestPart.Position)
-	if not onScreen and chestScreen.Z < 0 then
-		tracerLine.Visible = false
-		return
-	end
+	if not onScreen and chestScreen.Z < 0 then tracerLine.Visible = false; return end
 	local endPos = Vector2.new(chestScreen.X, chestScreen.Y)
 	local delta = endPos - startPos
 	local pxDist = delta.Magnitude
-	if pxDist < 2 then
-		tracerLine.Visible = false
-		return
-	end
+	if pxDist < 2 then tracerLine.Visible = false; return end
 	tracerLine.Position = UDim2.fromOffset(startPos.X, startPos.Y)
 	tracerLine.Size = UDim2.fromOffset(pxDist, 1.5)
 	tracerLine.Rotation = math.deg(math.atan2(delta.Y, delta.X))
@@ -694,9 +629,7 @@ local function updateTracerLine()
 end
 
 local function formatBoundKey(keyType, keyCode)
-	if not keyType or keyType == "None" or not keyCode then
-		return "Siempre (Sin tecla)"
-	end
+	if not keyType or keyType == "None" or not keyCode then return "Siempre (Sin tecla)" end
 	if keyType == "Mouse" then
 		if keyCode == Enum.UserInputType.MouseButton1 then return "Clic Izquierdo" end
 		if keyCode == Enum.UserInputType.MouseButton2 then return "Clic Derecho" end
@@ -706,13 +639,8 @@ local function formatBoundKey(keyType, keyCode)
 	return tostring(keyCode.Name)
 end
 
-local function formatSilentKey()
-	return formatBoundKey(silentKeyType, silentKeyCode)
-end
-
-local function formatNormalAimKey()
-	return formatBoundKey(normalAimKeyType, normalAimKeyCode)
-end
+local function formatSilentKey() return formatBoundKey(silentKeyType, silentKeyCode) end
+local function formatNormalAimKey() return formatBoundKey(normalAimKeyType, normalAimKeyCode) end
 
 local function isMatchingBoundInput(inp, keyType, keyCode)
 	if not inp or not keyType or keyType == "None" or not keyCode then return false end
@@ -720,13 +648,8 @@ local function isMatchingBoundInput(inp, keyType, keyCode)
 	return inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == keyCode
 end
 
-local function isMatchingSilentInput(inp)
-	return isMatchingBoundInput(inp, silentKeyType, silentKeyCode)
-end
-
-local function isMatchingNormalAimInput(inp)
-	return isMatchingBoundInput(inp, normalAimKeyType, normalAimKeyCode)
-end
+local function isMatchingSilentInput(inp) return isMatchingBoundInput(inp, silentKeyType, silentKeyCode) end
+local function isMatchingNormalAimInput(inp) return isMatchingBoundInput(inp, normalAimKeyType, normalAimKeyCode) end
 
 local function applyMove()
 	local me = getHuman(plr); if not me then return end
@@ -736,6 +659,242 @@ local function applyMove()
 	end
 end
 plr.CharacterAdded:Connect(function() task.wait(0.1); applyMove() end)
+
+local function hideInstanceVisual(inst)
+	if not inst or not inst.Parent then return end
+	pcall(function()
+		if inst:IsA("BasePart") then
+			emoteHiddenParts[inst] = {
+				kind = "part",
+				ltm = inst.LocalTransparencyModifier,
+				transp = inst.Transparency
+			}
+			inst.LocalTransparencyModifier = 1
+			inst.Transparency = 1
+		elseif inst:IsA("Decal") or inst:IsA("Texture") then
+			emoteHiddenParts[inst] = {
+				kind = "decal",
+				transp = inst.Transparency
+			}
+			inst.Transparency = 1
+		elseif inst:IsA("SurfaceAppearance") then
+			emoteHiddenParts[inst] = {
+				kind = "parent",
+				oldParent = inst.Parent
+			}
+			inst.Parent = nil
+		end
+	end)
+end
+
+local function isHeadRelatedAccessory(acc, headPart)
+	if not acc or not acc:IsA("Accoutrement") then return false end
+	local handle = acc:FindFirstChild("Handle")
+	if handle and handle:IsA("BasePart") then
+		for _, att in ipairs(handle:GetChildren()) do
+			if att:IsA("Attachment") then
+				if headPart:FindFirstChild(att.Name, true) then
+					return true
+				end
+			end
+		end
+		local weld = handle:FindFirstChildOfClass("Weld") or handle:FindFirstChildOfClass("WeldConstraint")
+		if weld and weld:IsA("Weld") and (weld.Part1 == headPart or weld.Part0 == headPart) then
+			return true
+		end
+	end
+	return acc.AccessoryType == Enum.AccessoryType.Hair
+		or acc.AccessoryType == Enum.AccessoryType.Hat
+		or acc.AccessoryType == Enum.AccessoryType.Face
+		or acc.AccessoryType == Enum.AccessoryType.Eyebrow
+		or acc.AccessoryType == Enum.AccessoryType.Eyelash
+end
+
+local function flexRightArmPose(char)
+	if not char then return end
+	local jointOffsets = {
+		RightShoulder = CFrame.Angles(-1.18, 0.25, -0.35),
+		RightElbow = CFrame.Angles(1.35, 0, 0),
+		RightWrist = CFrame.Angles(0.55, 0, 0.25),
+		["Right Shoulder"] = CFrame.Angles(-1.15, 0.2, 0.25)
+	}
+	for jointName, deltaCF in pairs(jointOffsets) do
+		local m6d = char:FindFirstChild(jointName, true)
+		if m6d and m6d:IsA("Motor6D") and not emoteSavedJoints[m6d] then
+			emoteSavedJoints[m6d] = m6d.C0
+			pcall(function()
+				m6d.C0 = m6d.C0 * deltaCF
+			end)
+		end
+	end
+end
+
+local function restoreRightArmPose()
+	for m6d, origC0 in pairs(emoteSavedJoints) do
+		if m6d and m6d.Parent then
+			pcall(function()
+				m6d.C0 = origC0
+			end)
+		end
+		emoteSavedJoints[m6d] = nil
+	end
+end
+
+local function cleanupHeadSpinEmote()
+	emoteSpinActive = false; emoteSpinEndTick = 0; emoteSpinAngle = 0
+	if emoteSpinModel and emoteSpinModel.Parent then pcall(function() emoteSpinModel:Destroy() end) end
+	emoteSpinModel = nil
+
+	for inst, prevState in pairs(emoteHiddenParts) do
+		if prevState.kind == "part" and inst and inst.Parent then
+			pcall(function()
+				inst.LocalTransparencyModifier = prevState.ltm or 0
+				if prevState.transp ~= nil then inst.Transparency = prevState.transp end
+			end)
+		elseif prevState.kind == "decal" and inst and inst.Parent then
+			pcall(function()
+				inst.Transparency = prevState.transp or 0
+			end)
+		elseif prevState.kind == "parent" and inst and prevState.oldParent and prevState.oldParent.Parent then
+			pcall(function()
+				inst.Parent = prevState.oldParent
+			end)
+		end
+		emoteHiddenParts[inst] = nil
+	end
+
+	restoreRightArmPose()
+
+	if emoteSpinBtn and emoteSpinBtn.Parent then
+		emoteSpinBtn.Text = "CABEZA BASQUET (7S)"; emoteSpinBtn.BackgroundColor3 = C.GoldD
+	end
+end
+
+local function getHandSpinAnchor(char)
+	if not char then return nil end
+	local hand = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm") or char:FindFirstChild("LeftHand") or char:FindFirstChild("Left Arm")
+	if hand and hand:IsA("BasePart") then return hand end
+	return char:FindFirstChild("HumanoidRootPart")
+end
+
+local function triggerHeadSpinEmote()
+	if emoteSpinActive then
+		cleanupHeadSpinEmote()
+		setStatusText(emoteStatusLbl, "Emote de cabeza detenido y restaurado.", C.Gray)
+		return
+	end
+	local me = getHuman(plr)
+	local char = me and me.char
+	local headPart = char and char:FindFirstChild("Head")
+	if not char or not headPart or not headPart:IsA("BasePart") then
+		setStatusText(emoteStatusLbl, "No se encontro tu cabeza activa para el emote.", C.Red)
+		return
+	end
+
+	cleanupHeadSpinEmote()
+	flexRightArmPose(char)
+
+	local spinModel = Instance.new("Model"); spinModel.Name = "DominoSpinHeadEmote"
+	local rootSpinPart = nil
+
+	pcall(function()
+		for _, desc in ipairs(char:GetDescendants()) do
+			local isHeadPiece = (desc == headPart) or (desc:IsDescendantOf(headPart))
+			if isHeadPiece then
+				hideInstanceVisual(desc)
+			end
+		end
+
+		local headAccessories = {}
+		for _, child in ipairs(char:GetChildren()) do
+			if child:IsA("Accoutrement") and isHeadRelatedAccessory(child, headPart) then
+				table.insert(headAccessories, child)
+				for _, subDesc in ipairs(child:GetDescendants()) do
+					hideInstanceVisual(subDesc)
+				end
+			end
+		end
+		for _, child in ipairs(headPart:GetChildren()) do
+			if child:IsA("Accoutrement") then
+				table.insert(headAccessories, child)
+				for _, subDesc in ipairs(child:GetDescendants()) do
+					hideInstanceVisual(subDesc)
+				end
+			end
+		end
+
+		local headClone = headPart:Clone()
+		headClone.Name = "SpinHeadClone"; headClone.Anchored = true; headClone.CanCollide = false; headClone.Massless = true
+		headClone.Transparency = 0; headClone.LocalTransparencyModifier = 0
+		for _, sub in ipairs(headClone:GetDescendants()) do
+			if sub:IsA("Script") or sub:IsA("LocalScript") or sub:IsA("JointInstance") or sub:IsA("WeldConstraint") then
+				pcall(function() sub:Destroy() end)
+			elseif sub:IsA("BasePart") then
+				sub.Anchored = true; sub.CanCollide = false; sub.Massless = true; sub.Transparency = 0; sub.LocalTransparencyModifier = 0
+			elseif sub:IsA("Decal") or sub:IsA("Texture") then
+				sub.Transparency = 0
+			end
+		end
+		headClone.Parent = spinModel; rootSpinPart = headClone
+
+		for _, acc in ipairs(headAccessories) do
+			local okAcc, accClone = pcall(function() return acc:Clone() end)
+			if okAcc and accClone then
+				for _, accSub in ipairs(accClone:GetDescendants()) do
+					if accSub:IsA("Script") or accSub:IsA("LocalScript") or accSub:IsA("JointInstance") or accSub:IsA("WeldConstraint") then
+						pcall(function() accSub:Destroy() end)
+					elseif accSub:IsA("BasePart") then
+						accSub.Anchored = true
+						accSub.CanCollide = false
+						accSub.Massless = true
+						accSub.Transparency = 0
+						accSub.LocalTransparencyModifier = 0
+					end
+				end
+				accClone.Parent = spinModel
+			end
+		end
+
+		spinModel.Parent = workspace
+		if rootSpinPart then
+			spinModel.PrimaryPart = rootSpinPart
+		end
+	end)
+
+	if not rootSpinPart then
+		cleanupHeadSpinEmote()
+		setStatusText(emoteStatusLbl, "No se pudo crear el clon giratorio de cabeza.", C.Red)
+		return
+	end
+
+	emoteSpinModel = spinModel; emoteSpinActive = true; emoteSpinAngle = 0; emoteSpinEndTick = os.clock() + 7
+	if emoteSpinBtn and emoteSpinBtn.Parent then emoteSpinBtn.Text = "GIRANDO... (7S)"; emoteSpinBtn.BackgroundColor3 = C.Red end
+	setStatusText(emoteStatusLbl, "Mano flexionada y cabeza girando como basquet (7 seg)...", C.Gold)
+end
+
+local function updateHeadSpinEmote(dt)
+	if not emoteSpinActive then return end
+	local now = os.clock()
+	if closed or now >= emoteSpinEndTick then
+		cleanupHeadSpinEmote()
+		if not closed then setStatusText(emoteStatusLbl, "Emote terminado (7s) — Cabeza y mano restauradas.", C.Green) end
+		return
+	end
+	local me = getHuman(plr)
+	local anchor = me and getHandSpinAnchor(me.char)
+	if not anchor or not anchor.Parent or not emoteSpinModel or not emoteSpinModel.Parent then cleanupHeadSpinEmote(); return end
+
+	emoteSpinAngle = (emoteSpinAngle + (dt * 18)) % (math.pi * 2)
+	local remaining = math.max(0, emoteSpinEndTick - now)
+	if emoteSpinBtn and emoteSpinBtn.Parent then emoteSpinBtn.Text = string.format("BASQUET %.1fs", remaining) end
+
+	pcall(function()
+		local handTopPos = anchor.Position + Vector3.new(0, (anchor.Size.Y * 0.5) + 1.15, 0)
+		local wobble = math.sin(now * 10) * 0.06
+		local targetCF = CFrame.new(handTopPos + Vector3.new(0, wobble, 0)) * CFrame.Angles(0.18, emoteSpinAngle, -0.15)
+		emoteSpinModel:PivotTo(targetCF)
+	end)
+end
 
 local function runXpActivityPulse()
 	if closed or not xpPulseOn then return end
@@ -749,12 +908,8 @@ local function runXpActivityPulse()
 			if desc:IsA("RemoteEvent") then
 				local n = tostring(desc.Name or ""):lower()
 				if n:find("xp") or n:find("exp") or n:find("level") or n:find("activity") or n:find("work") or n:find("farm") or n:find("action") then
-					local ok = pcall(function()
-						desc:FireServer(10)
-					end)
-					if not ok then
-						pcall(function() desc:FireServer() end)
-					end
+					local ok = pcall(function() desc:FireServer(10) end)
+					if not ok then pcall(function() desc:FireServer() end) end
 					triggeredRemotes = triggeredRemotes + 1
 				end
 			end
@@ -765,10 +920,7 @@ local function runXpActivityPulse()
 	pcall(function()
 		local char = plr.Character
 		local tool = char and char:FindFirstChildOfClass("Tool")
-		if tool and typeof(tool.Activate) == "function" then
-			tool:Activate()
-			toolUsed = true
-		end
+		if tool and typeof(tool.Activate) == "function" then tool:Activate(); toolUsed = true end
 	end)
 
 	if xpPulseStatusLbl then
@@ -783,29 +935,17 @@ local function runXpActivityPulse()
 end
 
 local function isNormalAimHoldSatisfied()
-	if normalAimKeyType == "None" or not normalAimKeyCode then
-		return true
-	end
+	if normalAimKeyType == "None" or not normalAimKeyCode then return true end
 	return normalAimKeyHeld
 end
-
-local function isNormalAimActive()
-	return (not closed) and normalAimEnabled and isNormalAimHoldSatisfied() and (not specOn)
-end
-
-local function isSilentActive()
-	return (not closed) and silentEnabled and silentKeyHeld and (not specOn)
-end
+local function isNormalAimActive() return (not closed) and normalAimEnabled and isNormalAimHoldSatisfied() and (not specOn) end
+local function isSilentActive() return (not closed) and silentEnabled and silentKeyHeld and (not specOn) end
 
 local function syncFovCircle()
-	if closed or not gui or not gui.Parent then
-		fovFrame.Visible = false
-		return
-	end
+	if closed or not gui or not gui.Parent then fovFrame.Visible = false; return end
 	local d = math.clamp(fovVal * 2, 40, 1400)
 	fovFrame.Size = UDim2.fromOffset(d, d)
 	fovStroke.Transparency = math.clamp(visTransp / 100, 0, 0.9)
-
 	local keyActive = (not closed) and (silentKeyHeld or (normalAimEnabled and normalAimKeyType ~= "None" and normalAimKeyHeld))
 	fovStroke.Color = keyActive and C.Green or C.Red
 	fovFrame.Visible = showFovOn or silentEnabled or normalAimEnabled or keyActive
@@ -814,7 +954,6 @@ end
 local function getBestTargetInFov(cam, partMode, stickyChar, maxDistStuds)
 	local me = getHuman(plr)
 	if not me or not me.root or not me.root.Parent or not cam then return nil, nil, nil end
-
 	local originPos = me.root.Position
 	local distLimit = tonumber(maxDistStuds) or 999999
 	local ctr = fovFrame.AbsolutePosition + (fovFrame.AbsoluteSize * 0.5)
@@ -825,16 +964,12 @@ local function getBestTargetInFov(cam, partMode, stickyChar, maxDistStuds)
 		local stickyRadius = fovVal * 1.28
 		for _, hd in ipairs(targets) do
 			if hd.char == stickyChar and hd.root and hd.root.Parent then
-				local studs = (hd.root.Position - originPos).Magnitude
-				if studs <= distLimit then
+				if (hd.root.Position - originPos).Magnitude <= distLimit then
 					local pt = getAimPartInstance(hd, partMode)
 					if pt and pt.Parent then
 						local sp, on = cam:WorldToViewportPoint(pt.Position)
-						if on and sp.Z > 0 then
-							local distPx = (Vector2.new(sp.X, sp.Y) - ctr).Magnitude
-							if distPx <= stickyRadius then
-								return pt, pt.Position, hd.char
-							end
+						if on and sp.Z > 0 and (Vector2.new(sp.X, sp.Y) - ctr).Magnitude <= stickyRadius then
+							return pt, pt.Position, hd.char
 						end
 					end
 				end
@@ -844,36 +979,27 @@ local function getBestTargetInFov(cam, partMode, stickyChar, maxDistStuds)
 	end
 
 	for _, hd in ipairs(targets) do
-		if hd.root and hd.root.Parent then
-			local studs = (hd.root.Position - originPos).Magnitude
-			if studs <= distLimit then
-				local pt = getAimPartInstance(hd, partMode)
-				if pt and pt.Parent then
-					local sp, on = cam:WorldToViewportPoint(pt.Position)
-					if on and sp.Z > 0 then
-						local screenVec = Vector2.new(sp.X, sp.Y)
-						local distPx = (screenVec - ctr).Magnitude
-						if distPx <= fovVal and distPx < bestDist then
-							bestDist = distPx
-							bestPart = pt
-							bestChar = hd.char
-						end
+		if hd.root and hd.root.Parent and (hd.root.Position - originPos).Magnitude <= distLimit then
+			local pt = getAimPartInstance(hd, partMode)
+			if pt and pt.Parent then
+				local sp, on = cam:WorldToViewportPoint(pt.Position)
+				if on and sp.Z > 0 then
+					local distPx = (Vector2.new(sp.X, sp.Y) - ctr).Magnitude
+					if distPx <= fovVal and distPx < bestDist then
+						bestDist = distPx; bestPart = pt; bestChar = hd.char
 					end
 				end
 			end
 		end
 	end
-
 	return bestPart, bestPart and bestPart.Position or nil, bestChar
 end
 
 local function applyNormalAim(cam, aimPos, step)
 	if not cam or not aimPos or not isNormalAimActive() then return end
-
 	pcall(function()
 		local camPos = cam.CFrame.Position
-		local lookDir = aimPos - camPos
-		if lookDir.Magnitude < 0.05 then return end
+		if (aimPos - camPos).Magnitude < 0.05 then return end
 		local targetCF = CFrame.lookAt(camPos, aimPos)
 		if normalAimSmooth <= 0 then
 			cam.CFrame = targetCF
@@ -887,7 +1013,6 @@ end
 
 local function triggerAutoShot(precomputedPart)
 	if closed or specOn then return end
-
 	local silentFiring = isSilentActive() and (autoShootEnabled or fastBulletEnabled)
 	local normalFiring = isNormalAimActive() and fastBulletEnabled
 	if not silentFiring and not normalFiring then return end
@@ -896,9 +1021,7 @@ local function triggerAutoShot(precomputedPart)
 	if not targetPart then
 		local cam = workspace.CurrentCamera
 		if not cam then return end
-		local activePartMode = isSilentActive() and aimPart or normalAimPart
-		local activeMaxDist = isSilentActive() and silentAimMaxDist or normalAimMaxDist
-		targetPart = getBestTargetInFov(cam, activePartMode, nil, activeMaxDist)
+		targetPart = getBestTargetInFov(cam, isSilentActive() and aimPart or normalAimPart, nil, isSilentActive() and silentAimMaxDist or normalAimMaxDist)
 	end
 	if not targetPart or not targetPart.Parent then return end
 
@@ -934,28 +1057,19 @@ pcall(function()
 				if (tostring(self) == "HitPart" or mStr:lower():find("hit") or mStr:lower():find("shoot") or mStr:lower():find("fire")) and mStr == "FireServer" then
 					local args = {...}
 					for i, v in ipairs(args) do
-						if typeof(v) == "Instance" and v:IsA("BasePart") then
-							args[i] = targetPart
-						elseif typeof(v) == "Vector3" then
-							args[i] = aimPos
-						end
+						if typeof(v) == "Instance" and v:IsA("BasePart") then args[i] = targetPart
+						elseif typeof(v) == "Vector3" then args[i] = aimPos end
 					end
 					return oldNamecall(self, unpack(args))
 				elseif self == workspace then
 					local args = {...}
 					if method == "Raycast" and typeof(args[1]) == "Vector3" and typeof(args[2]) == "Vector3" then
 						local delta = aimPos - args[1]
-						if delta.Magnitude > 0.001 then
-							args[2] = delta.Unit * math.max(args[2].Magnitude, 1)
-							return oldNamecall(self, unpack(args))
-						end
+						if delta.Magnitude > 0.001 then args[2] = delta.Unit * math.max(args[2].Magnitude, 1); return oldNamecall(self, unpack(args)) end
 					elseif (method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist") and typeof(args[1]) == "Ray" then
 						local ray = args[1]
 						local delta = aimPos - ray.Origin
-						if delta.Magnitude > 0.001 then
-							args[1] = Ray.new(ray.Origin, delta.Unit * math.max(ray.Direction.Magnitude, 1))
-							return oldNamecall(self, unpack(args))
-						end
+						if delta.Magnitude > 0.001 then args[1] = Ray.new(ray.Origin, delta.Unit * math.max(ray.Direction.Magnitude, 1)); return oldNamecall(self, unpack(args)) end
 					end
 				end
 			end
@@ -978,21 +1092,10 @@ local function syncJugadorVisuals()
 		if espOn or isMarked then
 			local h = hls[p]
 			if hd then
-				if not h or not h.Parent then
-					h = Instance.new("Highlight")
-					h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-					hls[p] = h
-				end
-				h.Adornee = hd.char
-				h.OutlineColor = activeCol
-				h.FillColor = C.Gold
-				h.FillTransparency = isMarked and 0.65 or 1
-				h.OutlineTransparency = 0
-				h.Parent = hd.char
-			elseif h then
-				pcall(function() h:Destroy() end)
-				hls[p] = nil
-			end
+				if not h or not h.Parent then h = Instance.new("Highlight"); h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop; hls[p] = h end
+				h.Adornee = hd.char; h.OutlineColor = activeCol; h.FillColor = C.Gold
+				h.FillTransparency = isMarked and 0.65 or 1; h.OutlineTransparency = 0; h.Parent = hd.char
+			elseif h then pcall(function() h:Destroy() end); hls[p] = nil end
 		else
 			local h = hls[p]
 			if h then pcall(function() h:Destroy() end); hls[p] = nil end
@@ -1026,15 +1129,9 @@ local function syncJugadorVisuals()
 				local equippedTool = hd.char:FindFirstChildOfClass("Tool")
 				local handText = equippedTool and getFriendlyToolInfo(equippedTool) or "Sin arma"
 				local myHd = getHuman(plr)
-				local distStr = "?"
-				if myHd and myHd.root and hd.root then
-					distStr = string.format("%.0f", (hd.root.Position - myHd.root.Position).Magnitude)
-				end
+				local distStr = (myHd and myHd.root and hd.root) and string.format("%.0f", (hd.root.Position - myHd.root.Position).Magnitude) or "?"
 				local tl = wb:FindFirstChildOfClass("TextLabel")
-				if tl then
-					tl.Text = string.format("[%s] | %s studs", handText, distStr)
-					tl.TextColor3 = isMarked and C.Gold or (equippedTool and C.Green or C.Gray)
-				end
+				if tl then tl.Text = string.format("[%s] | %s studs", handText, distStr); tl.TextColor3 = isMarked and C.Gold or (equippedTool and C.Green or C.Gray) end
 			elseif wb then pcall(function() wb:Destroy() end); weaponTags[p] = nil end
 		else
 			local wb = weaponTags[p]
@@ -1058,10 +1155,7 @@ end
 
 local function closeAll()
 	if closed then return end; closed = true
-	xpPulseOn = false
-	lockedNormalTargetChar = nil
-	normalAimKeyHeld = false
-	listeningNormalKey = false
+	cleanupHeadSpinEmote(); xpPulseOn = false; lockedNormalTargetChar = nil; normalAimKeyHeld = false; listeningNormalKey = false
 	espOn = false; nameTagOn = false; weaponTagOn = false; specOn = false; silentEnabled = false; autoShootEnabled = false; normalAimEnabled = false; fastBulletEnabled = false; silentKeyHeld = false; listeningSilentKey = false; showFovOn = false; rainOn = false; lineEnabled = false; markedPlayer = nil; activeMenuPlayer = nil
 	fovFrame.Visible = false; tracerLine.Visible = false; resetCam(); clearMap(hls); clearMap(nameTags); clearMap(weaponTags)
 	if tracerGui and tracerGui.Parent then pcall(function() tracerGui:Destroy() end) end
@@ -1076,9 +1170,16 @@ lbl(p, "Estado: Listo en Solara", UDim2.new(0, 8, 0, 68), UDim2.new(1, -16, 0, 2
 p = pages["Movimiento"]
 sec(p, "MOVIMIENTO HUMAN", 8)
 tog(p, "Velocidad personalizada", 38, false, function(s) spdOn = s; applyMove() end)
-sld(p, "Velocidad", 84, 16, 400, 110, function(v) spdVal = v; applyMove() end)
+sld(p, "Velocidad", 84, 16, 1200, 250, function(v) spdVal = v; applyMove() end)
 tog(p, "Salto personalizado", 156, false, function(s) jmpOn = s; applyMove() end)
 sld(p, "Potencia de salto", 202, 25, 220, 75, function(v) jmpVal = v; applyMove() end)
+
+p = pages["Emotes"]
+sec(p, "EMOTES", 8)
+emoteSpinBtn = btn(p, "CABEZA BASQUET (7S)", UDim2.new(0, 8, 0, 38), UDim2.new(1, -16, 0, 36), C.GoldD, 0.1)
+emoteSpinBtn.TextSize = 11; emoteSpinBtn.TextColor3 = C.Gold
+emoteSpinBtn.MouseButton1Click:Connect(function() triggerHeadSpinEmote() end)
+emoteStatusLbl = lbl(p, "Emote de cabeza: Listo (oculta pelo/rostro y flexiona mano)", UDim2.new(0, 8, 0, 80), UDim2.new(1, -16, 0, 22), C.Gray, 11)
 
 p = pages["Jugador"]
 sec(p, "ACTIVIDAD / XP (0.5S)", 8)
@@ -1093,23 +1194,20 @@ tog(p, "Auto Actividad / XP (0.5s)", 38, false, function(s)
 end)
 xpPulseStatusLbl = lbl(p, "Auto Actividad / XP: OFF", UDim2.new(0, 8, 0, 82), UDim2.new(1, -16, 0, 20), C.Gray, 11)
 
-sec(p, "ESPECTAR HUMAN", 112)
-tog(p, "Espectar human", 142, false, function(s) specOn = s; syncSpec() end)
-local nb = btn(p, "SIGUIENTE HUMAN", UDim2.new(0, 8, 0, 188), UDim2.new(0, 170, 0, 34), C.RedD, 0.1)
+sec(p, "ESPECTAR HUMAN", 110)
+tog(p, "Espectar human", 140, false, function(s) specOn = s; syncSpec() end)
+local nb = btn(p, "SIGUIENTE HUMAN", UDim2.new(0, 8, 0, 186), UDim2.new(0, 170, 0, 34), C.RedD, 0.1)
 nb.MouseButton1Click:Connect(function() specIdx = specIdx + 1; if specOn then syncSpec() end end)
-specLbl = lbl(p, "Espectando: OFF", UDim2.new(0, 188, 0, 194), UDim2.new(1, -196, 0, 22), C.Gray, 12)
-sec(p, "ESP CONTORNO, NOMBRE Y WEAPON", 236)
-tog(p, "ESP Contorno", 266, false, function(s) espOn = s; syncJugadorVisuals() end)
-tog(p, "Mostrar nombre", 312, false, function(s) nameTagOn = s; syncJugadorVisuals() end)
-tog(p, "Weapon (Mano + Distancia)", 358, false, function(s) weaponTagOn = s; syncJugadorVisuals() end)
-drop(p, "Color", 404, {"Celeste", "Verde", "Rojo", "Azul", "Morado", "Blanco", "Amarillo"}, function(c) espColName = c; syncJugadorVisuals() end)
+specLbl = lbl(p, "Espectando: OFF", UDim2.new(0, 188, 0, 192), UDim2.new(1, -196, 0, 22), C.Gray, 12)
+sec(p, "ESP CONTORNO, NOMBRE Y WEAPON", 234)
+tog(p, "ESP Contorno", 264, false, function(s) espOn = s; syncJugadorVisuals() end)
+tog(p, "Mostrar nombre", 310, false, function(s) nameTagOn = s; syncJugadorVisuals() end)
+tog(p, "Weapon (Mano + Distancia)", 356, false, function(s) weaponTagOn = s; syncJugadorVisuals() end)
+drop(p, "Color", 402, {"Celeste", "Verde", "Rojo", "Azul", "Morado", "Blanco", "Amarillo"}, function(c) espColName = c; syncJugadorVisuals() end)
 
 p = pages["Combate"]
 sec(p, "FILTRO DE OBJETIVOS (HUMAN / NPC)", 8)
-tog(p, "Ignorar NPCs / Bots", 38, false, function(s)
-	ignoreNpcsEnabled = s
-	lockedNormalTargetChar = nil
-end)
+tog(p, "Ignorar NPCs / Bots", 38, false, function(s) ignoreNpcsEnabled = s; lockedNormalTargetChar = nil end)
 
 sec(p, "SILENT AIM (HUMAN + NPC)", 88)
 tog(p, "Activar Silent Aim", 118, false, function(s) silentEnabled = s; syncFovCircle() end)
@@ -1120,12 +1218,8 @@ bindRow.BackgroundColor3 = C.El; bindRow.BackgroundTransparency = 0.25; bindRow.
 lbl(bindRow, "Tecla Sostener (FOV Verde)", UDim2.new(0, 12, 0, 0), UDim2.new(0.46, 0, 1, 0), C.White, 12)
 silentKeyBtn = btn(bindRow, formatSilentKey(), UDim2.new(0.48, 0, 0.15, 0), UDim2.new(0.49, 0, 0.7, 0), C.RedD, 0.1)
 silentKeyBtn.MouseButton1Click:Connect(function()
-	listeningSilentKey = true
-	listeningNormalKey = false
-	silentKeyHeld = false
-	syncFovCircle()
-	silentKeyBtn.Text = "Toca tecla/clic..."
-	silentKeyBtn.BackgroundColor3 = C.Red
+	listeningSilentKey = true; listeningNormalKey = false; silentKeyHeld = false; syncFovCircle()
+	silentKeyBtn.Text = "Toca tecla/clic..."; silentKeyBtn.BackgroundColor3 = C.Red
 end)
 
 drop(p, "Parte Silent", 264, {"Cabeza", "Pecho", "Pies"}, function(partSel) aimPart = partSel end)
@@ -1133,11 +1227,7 @@ sld(p, "FOV (px)", 318, 30, 500, 170, function(v) fovVal = v; syncFovCircle() en
 sld(p, "Distancia Silent", 388, 30, 1000, 350, function(v) silentAimMaxDist = v end, " st")
 
 sec(p, "AIM NORMAL (HUMAN + NPC)", 460)
-tog(p, "Activar Aim Normal", 490, false, function(s)
-	normalAimEnabled = s
-	if not s then lockedNormalTargetChar = nil end
-	syncFovCircle()
-end)
+tog(p, "Activar Aim Normal", 490, false, function(s) normalAimEnabled = s; if not s then lockedNormalTargetChar = nil end; syncFovCircle() end)
 
 local normalBindRow = Instance.new("Frame"); normalBindRow.Position = UDim2.new(0, 8, 0, 536); normalBindRow.Size = UDim2.new(1, -16, 0, 46)
 normalBindRow.BackgroundColor3 = C.El; normalBindRow.BackgroundTransparency = 0.25; normalBindRow.BorderSizePixel = 0; normalBindRow.Active = false; normalBindRow.ZIndex = 19; normalBindRow.Parent = p; round(normalBindRow, 7)
@@ -1145,12 +1235,8 @@ lbl(normalBindRow, "Tecla Aim Normal (Esc = Sin tecla)", UDim2.new(0, 12, 0, 0),
 normalAimKeyBtn = btn(normalBindRow, formatNormalAimKey(), UDim2.new(0.48, 0, 0.15, 0), UDim2.new(0.49, 0, 0.7, 0), C.RedD, 0.1)
 normalAimKeyBtn.TextSize = 11
 normalAimKeyBtn.MouseButton1Click:Connect(function()
-	listeningNormalKey = true
-	listeningSilentKey = false
-	normalAimKeyHeld = false
-	syncFovCircle()
-	normalAimKeyBtn.Text = "Toca tecla/clic..."
-	normalAimKeyBtn.BackgroundColor3 = C.Red
+	listeningNormalKey = true; listeningSilentKey = false; normalAimKeyHeld = false; syncFovCircle()
+	normalAimKeyBtn.Text = "Toca tecla/clic..."; normalAimKeyBtn.BackgroundColor3 = C.Red
 end)
 
 drop(p, "Parte Aim Normal", 590, {"Cabeza", "Pecho", "Pies"}, function(partSel) normalAimPart = partSel end)
@@ -1162,40 +1248,22 @@ tog(p, "Bala Rapida", 816, false, function(s) fastBulletEnabled = s end)
 sld(p, "Intervalo Bala", 862, 30, 250, 45, function(v) bulletDelayMs = v end, " ms")
 
 local optionsPopup = Instance.new("Frame")
-optionsPopup.Name = "WeaponRowOptionsPopup"
-optionsPopup.Size = UDim2.fromOffset(156, 112)
-optionsPopup.BackgroundColor3 = C.Side
-optionsPopup.BackgroundTransparency = 0.05
-optionsPopup.BorderSizePixel = 0
-optionsPopup.Visible = false
-optionsPopup.ZIndex = 60
-optionsPopup.Parent = gui
-round(optionsPopup, 8)
-border(optionsPopup, C.Gold, 1.4)
+optionsPopup.Name = "WeaponRowOptionsPopup"; optionsPopup.Size = UDim2.fromOffset(156, 112)
+optionsPopup.BackgroundColor3 = C.Side; optionsPopup.BackgroundTransparency = 0.05; optionsPopup.BorderSizePixel = 0; optionsPopup.Visible = false; optionsPopup.ZIndex = 60; optionsPopup.Parent = gui
+round(optionsPopup, 8); border(optionsPopup, C.Gold, 1.4)
 
-local popTitle = lbl(optionsPopup, "OPCIONES", UDim2.new(0, 8, 0, 4), UDim2.new(1, -16, 0, 16), C.Gold, 10)
-popTitle.ZIndex = 61
-
-local popMarkBtn = btn(optionsPopup, "MARCAR", UDim2.new(0, 8, 0, 22), UDim2.new(1, -16, 0, 25), C.GoldD, 0.05)
-popMarkBtn.TextSize = 10; popMarkBtn.ZIndex = 62
-
-local popLineBtn = btn(optionsPopup, "LÍNEA: ON", UDim2.new(0, 8, 0, 51), UDim2.new(1, -16, 0, 25), C.El, 0.05)
-popLineBtn.TextSize = 10; popLineBtn.ZIndex = 62
-
-local popTpBtn = btn(optionsPopup, "TP", UDim2.new(0, 8, 0, 80), UDim2.new(1, -16, 0, 25), C.RedD, 0.05)
-popTpBtn.TextSize = 10; popTpBtn.ZIndex = 62
+local popTitle = lbl(optionsPopup, "OPCIONES", UDim2.new(0, 8, 0, 4), UDim2.new(1, -16, 0, 16), C.Gold, 10); popTitle.ZIndex = 61
+local popMarkBtn = btn(optionsPopup, "MARCAR", UDim2.new(0, 8, 0, 22), UDim2.new(1, -16, 0, 25), C.GoldD, 0.05); popMarkBtn.TextSize = 10; popMarkBtn.ZIndex = 62
+local popLineBtn = btn(optionsPopup, "LÍNEA: ON", UDim2.new(0, 8, 0, 51), UDim2.new(1, -16, 0, 25), C.El, 0.05); popLineBtn.TextSize = 10; popLineBtn.ZIndex = 62
+local popTpBtn = btn(optionsPopup, "TP", UDim2.new(0, 8, 0, 80), UDim2.new(1, -16, 0, 25), C.RedD, 0.05); popTpBtn.TextSize = 10; popTpBtn.ZIndex = 62
 
 refreshOptionsMenuFn = function()
-	if not activeMenuPlayer or not activeMenuPlayer.Parent then
-		optionsPopup.Visible = false
-		return
-	end
+	if not activeMenuPlayer or not activeMenuPlayer.Parent then optionsPopup.Visible = false; return end
 	local isThisMarked = (markedPlayer == activeMenuPlayer)
 	popTitle.Text = tostring(activeMenuPlayer.Name)
 	popMarkBtn.Text = isThisMarked and "DESMARCAR" or "MARCAR"
 	popMarkBtn.TextColor3 = isThisMarked and C.White or C.Gold
 	popMarkBtn.BackgroundColor3 = isThisMarked and C.RedD or C.GoldD
-
 	popLineBtn.Text = lineEnabled and "LÍNEA: ON" or "LÍNEA: OFF"
 	popLineBtn.TextColor3 = lineEnabled and C.Gold or C.Gray
 	popLineBtn.BackgroundColor3 = lineEnabled and C.GoldD or C.El
@@ -1204,93 +1272,48 @@ end
 local function toggleMarkPlayer(targetPlr, statusLbl)
 	local hd = getHuman(targetPlr)
 	if markedPlayer == targetPlr then
-		markedPlayer = nil
-		syncJugadorVisuals()
-		updateTracerLine()
-		refreshOptionsMenuFn()
-		setStatusText(statusLbl, "Remarcado quitado: " .. tostring(targetPlr.Name), C.Gray)
-		return
+		markedPlayer = nil; syncJugadorVisuals(); updateTracerLine(); refreshOptionsMenuFn()
+		setStatusText(statusLbl, "Remarcado quitado: " .. tostring(targetPlr.Name), C.Gray); return
 	end
-	if not hd then
-		setStatusText(statusLbl, tostring(targetPlr.Name) .. " no tiene personaje activo.", C.Red)
-		return
-	end
-	markedPlayer = targetPlr
-	syncJugadorVisuals()
-	updateTracerLine()
-	refreshOptionsMenuFn()
+	if not hd then setStatusText(statusLbl, tostring(targetPlr.Name) .. " no tiene personaje activo.", C.Red); return end
+	markedPlayer = targetPlr; syncJugadorVisuals(); updateTracerLine(); refreshOptionsMenuFn()
 	local myHd = getHuman(plr); local distText = ""
-	if myHd and myHd.root and hd.root then
-		distText = string.format(" | %.0f studs", (hd.root.Position - myHd.root.Position).Magnitude)
-	end
+	if myHd and myHd.root and hd.root then distText = string.format(" | %.0f studs", (hd.root.Position - myHd.root.Position).Magnitude) end
 	setStatusText(statusLbl, "Remarcado en dorado: " .. tostring(targetPlr.Name) .. distText, C.Gold)
 end
 
 local function teleportToPlayer(targetPlr, statusLbl)
-	local myHd = getHuman(plr)
-	local targetHd = getHuman(targetPlr)
-	if not myHd or not myHd.root then
-		setStatusText(statusLbl, "Tu personaje no esta disponible para TP.", C.Red)
-		return
-	end
-	if not targetHd or not targetHd.root then
-		setStatusText(statusLbl, tostring(targetPlr.Name) .. " no tiene personaje activo.", C.Red)
-		return
-	end
+	local myHd, targetHd = getHuman(plr), getHuman(targetPlr)
+	if not myHd or not myHd.root then setStatusText(statusLbl, "Tu personaje no esta disponible para TP.", C.Red); return end
+	if not targetHd or not targetHd.root then setStatusText(statusLbl, tostring(targetPlr.Name) .. " no tiene personaje activo.", C.Red); return end
 	local destCFrame = targetHd.root.CFrame * CFrame.new(0, 0, 4)
-	pcall(function()
-		if myHd.char.PrimaryPart then
-			myHd.char:PivotTo(destCFrame)
-		else
-			myHd.root.CFrame = destCFrame
-		end
-	end)
+	pcall(function() if myHd.char.PrimaryPart then myHd.char:PivotTo(destCFrame) else myHd.root.CFrame = destCFrame end end)
 	setStatusText(statusLbl, "TP realizado hacia " .. tostring(targetPlr.Name), C.Green)
 end
 
 local activeStatusLblRef = nil
-popMarkBtn.MouseButton1Click:Connect(function()
-	if activeMenuPlayer then toggleMarkPlayer(activeMenuPlayer, activeStatusLblRef) end
-end)
-popLineBtn.MouseButton1Click:Connect(function()
-	lineEnabled = not lineEnabled
-	updateTracerLine()
-	refreshOptionsMenuFn()
-end)
-popTpBtn.MouseButton1Click:Connect(function()
-	if activeMenuPlayer then teleportToPlayer(activeMenuPlayer, activeStatusLblRef) end
-end)
+popMarkBtn.MouseButton1Click:Connect(function() if activeMenuPlayer then toggleMarkPlayer(activeMenuPlayer, activeStatusLblRef) end end)
+popLineBtn.MouseButton1Click:Connect(function() lineEnabled = not lineEnabled; updateTracerLine(); refreshOptionsMenuFn() end)
+popTpBtn.MouseButton1Click:Connect(function() if activeMenuPlayer then teleportToPlayer(activeMenuPlayer, activeStatusLblRef) end end)
 
 local function attachOptionsButtonToRow(row, targetPlr, statusLbl)
 	local bOpt = btn(row, "OPCIONES", UDim2.new(1, -90, 0.5, -14), UDim2.new(0, 82, 0, 28), C.RedD, 0.1)
 	bOpt.TextSize = 10
 	bOpt.MouseButton1Click:Connect(function()
-		if optionsPopup.Visible and activeMenuPlayer == targetPlr then
-			optionsPopup.Visible = false
-			activeMenuPlayer = nil
-			return
-		end
-		activeMenuPlayer = targetPlr
-		activeStatusLblRef = statusLbl
-		refreshOptionsMenuFn()
-		local absPos = bOpt.AbsolutePosition
-		local absSize = bOpt.AbsoluteSize
+		if optionsPopup.Visible and activeMenuPlayer == targetPlr then optionsPopup.Visible = false; activeMenuPlayer = nil; return end
+		activeMenuPlayer = targetPlr; activeStatusLblRef = statusLbl; refreshOptionsMenuFn()
+		local absPos, absSize = bOpt.AbsolutePosition, bOpt.AbsoluteSize
 		local cam = workspace.CurrentCamera
 		local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
 		local px = math.clamp(absPos.X + absSize.X - optionsPopup.Size.X.Offset, 8, vp.X - optionsPopup.Size.X.Offset - 8)
 		local py = math.clamp(absPos.Y + absSize.Y + 4, 8, vp.Y - optionsPopup.Size.Y.Offset - 8)
-		optionsPopup.Position = UDim2.fromOffset(px, py)
-		optionsPopup.Visible = true
+		optionsPopup.Position = UDim2.fromOffset(px, py); optionsPopup.Visible = true
 	end)
 end
 
 local function collectTools(container, outList)
 	if not container then return end
-	pcall(function()
-		for _, desc in ipairs(container:GetDescendants()) do
-			if desc:IsA("Tool") then table.insert(outList, desc) end
-		end
-	end)
+	pcall(function() for _, desc in ipairs(container:GetDescendants()) do if desc:IsA("Tool") then table.insert(outList, desc) end end end)
 end
 
 local function collectOwnArticulosSlots()
@@ -1299,18 +1322,13 @@ local function collectOwnArticulosSlots()
 		local itemsGui = pGui and pGui:FindFirstChild("Items")
 		local scroll = itemsGui and itemsGui:FindFirstChild("ItemsScrollingFrame", true)
 		if not scroll then return end
-
 		for _, slot in ipairs(scroll:GetChildren()) do
 			if slot:IsA("GuiObject") or slot:IsA("Frame") then
 				local rawItemName = nil
 				for _, lblInst in ipairs(slot:GetDescendants()) do
 					if lblInst:IsA("TextLabel") and lblInst.Name == "ItemName" then
-						local txt = tostring(lblInst.Text or "")
-						txt = txt:gsub("^%s+", ""):gsub("%s+$", "")
-						if txt ~= "" and txt ~= "Label" then
-							rawItemName = txt
-							break
-						end
+						local txt = tostring(lblInst.Text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+						if txt ~= "" and txt ~= "Label" then rawItemName = txt; break end
 					end
 				end
 				if rawItemName then
@@ -1318,22 +1336,12 @@ local function collectOwnArticulosSlots()
 					for _, lblInst in ipairs(slot:GetDescendants()) do
 						if lblInst:IsA("TextLabel") and lblInst.Name == "ItemCount" then
 							local cTxt = tostring(lblInst.Text or "")
-							if cTxt ~= "" then
-								countText = " (" .. cTxt .. ")"
-							end
+							if cTxt ~= "" then countText = " (" .. cTxt .. ")" end
 							break
 						end
 					end
 					local esName, rar = translateVisualSpanish(rawItemName, nil)
-					table.insert(results, {
-						player = plr,
-						ownerLabel = "Tu Inventario",
-						toolName = esName .. countText,
-						rawName = rawItemName,
-						cleanName = esName,
-						toolInst = nil,
-						rarity = rar,
-					})
+					table.insert(results, { player = plr, ownerLabel = "Tu Inventario", toolName = esName .. countText, rawName = rawItemName, cleanName = esName, toolInst = nil, rarity = rar })
 				end
 			end
 		end
@@ -1346,39 +1354,25 @@ local function collectPlayerInventoryEntries(targetPlr)
 	if not targetPlr or not targetPlr.Parent then return entries end
 	if targetPlr == plr then
 		for _, artEntry in ipairs(collectOwnArticulosSlots()) do
-			table.insert(entries, {
-				label = string.format("[%s] %s — Articulos", artEntry.rarity, artEntry.toolName),
-				rarity = artEntry.rarity,
-			})
+			table.insert(entries, { label = string.format("[%s] %s — Articulos", artEntry.rarity, artEntry.toolName), rarity = artEntry.rarity })
 		end
 	end
-
 	local foundTools = {}
 	collectTools(targetPlr.Character, foundTools)
 	collectTools(targetPlr:FindFirstChild("Backpack"), foundTools)
 	for _, toolInst in ipairs(foundTools) do
 		local esName, rar = getFriendlyToolInfo(toolInst)
 		local locTag = (toolInst.Parent == targetPlr.Character) and "Mano" or "Mochila"
-		table.insert(entries, {
-			label = string.format("[%s] %s — %s", rar, esName, locTag),
-			rarity = rar,
-		})
+		table.insert(entries, { label = string.format("[%s] %s — %s", rar, esName, locTag), rarity = rar })
 	end
 	return entries
 end
 
 local EXCLUDED_PLAYER_COUNT = 28
-
 local function isValidOpenServer(srv)
-	return type(srv) == "table"
-		and type(srv.id) == "string"
-		and srv.id ~= ""
-		and srv.id ~= JobId
-		and type(srv.playing) == "number"
-		and type(srv.maxPlayers) == "number"
-		and srv.maxPlayers > 0
-		and srv.playing < srv.maxPlayers
-		and srv.playing ~= EXCLUDED_PLAYER_COUNT
+	return type(srv) == "table" and type(srv.id) == "string" and srv.id ~= "" and srv.id ~= JobId
+		and type(srv.playing) == "number" and type(srv.maxPlayers) == "number" and srv.maxPlayers > 0
+		and srv.playing < srv.maxPlayers and srv.playing ~= EXCLUDED_PLAYER_COUNT
 end
 
 local function fetchPublicServersList(sortMode)
@@ -1394,24 +1388,15 @@ local function fetchPublicServersList(sortMode)
 			if dOk and parsed and type(parsed.data) == "table" then
 				local seenIds = {}
 				for _, srv in ipairs(parsed.data) do
-					if isValidOpenServer(srv) and not seenIds[srv.id] then
-						seenIds[srv.id] = true
-						table.insert(serversFound, srv)
-					end
+					if isValidOpenServer(srv) and not seenIds[srv.id] then seenIds[srv.id] = true; table.insert(serversFound, srv) end
 				end
 			end
 		end
 	end)
-
 	if #serversFound > 0 then
 		table.sort(serversFound, function(a, b)
-			if orderParam == "Asc" then
-				if a.playing == b.playing then return tostring(a.id) < tostring(b.id) end
-				return a.playing < b.playing
-			else
-				if a.playing == b.playing then return tostring(a.id) < tostring(b.id) end
-				return a.playing > b.playing
-			end
+			if orderParam == "Asc" then return (a.playing == b.playing) and (tostring(a.id) < tostring(b.id)) or (a.playing < b.playing)
+			else return (a.playing == b.playing) and (tostring(a.id) < tostring(b.id)) or (a.playing > b.playing) end
 		end)
 		cachedPublicServers = serversFound
 	end
@@ -1422,50 +1407,32 @@ local function pickVariedServer()
 	local sortPick = (math.random(1, 2) == 1) and "Desc" or "Asc"
 	local fetched = fetchPublicServersList(sortPick)
 	local pool = (#fetched > 0) and fetched or cachedPublicServers
-
-	local freshCandidates = {}
-	local fallbackAllValid = {}
+	local freshCandidates, fallbackAllValid = {}, {}
 	for _, srv in ipairs(pool) do
 		if isValidOpenServer(srv) then
 			table.insert(fallbackAllValid, srv)
-			if not triedServerIds[srv.id] then
-				table.insert(freshCandidates, srv)
-			end
+			if not triedServerIds[srv.id] then table.insert(freshCandidates, srv) end
 		end
 	end
-
 	if #freshCandidates == 0 and #fallbackAllValid > 0 then
 		triedServerIds = { [JobId] = true }
-		for _, srv in ipairs(fallbackAllValid) do
-			table.insert(freshCandidates, srv)
-		end
+		for _, srv in ipairs(fallbackAllValid) do table.insert(freshCandidates, srv) end
 	end
-
-	if #freshCandidates == 0 then
-		return nil
-	end
-
+	if #freshCandidates == 0 then return nil end
 	return freshCandidates[math.random(1, #freshCandidates)]
 end
 
 local function executeServerHop(statusLbl, buttonObj)
-	if isHoppingServer then
-		resetHopButtonState()
-	end
+	if isHoppingServer then resetHopButtonState() end
 	isHoppingServer = true
-
-	lastHopStatusLbl = statusLbl
-	lastHopBtnObj = buttonObj
+	lastHopStatusLbl = statusLbl; lastHopBtnObj = buttonObj
 	lastHopPrevText = (buttonObj and buttonObj.Text and buttonObj.Text ~= "BUSCANDO...") and buttonObj.Text or "BUSCAR EN OTRO SERVER"
 	if buttonObj then buttonObj.Text = "BUSCANDO..." end
 	setStatusText(statusLbl, "Buscando servers variados (sin llenos ni de 28)...", C.Gray)
 
 	task.delay(4, function()
 		if isHoppingServer then
-			if lastAttemptedServerId then
-				triedServerIds[lastAttemptedServerId] = true
-				lastAttemptedServerId = nil
-			end
+			if lastAttemptedServerId then triedServerIds[lastAttemptedServerId] = true; lastAttemptedServerId = nil end
 			resetHopButtonState()
 			setStatusText(lastHopStatusLbl, "No entro a tiempo. Toca de nuevo para probar otro server.", C.Red)
 		end
@@ -1475,27 +1442,17 @@ local function executeServerHop(statusLbl, buttonObj)
 		local queued = queueScriptOnNextServer(true)
 		local queueNote = queued and " (Auto-ejecucion lista)" or ""
 		local chosen = pickVariedServer()
-
 		local tpOk = false
 		if chosen then
-			lastAttemptedServerId = chosen.id
-			triedServerIds[chosen.id] = true
+			lastAttemptedServerId = chosen.id; triedServerIds[chosen.id] = true
 			setStatusText(statusLbl, string.format("Entrando a server %d/%d jugadores%s...", chosen.playing, chosen.maxPlayers, queueNote), C.Green)
-			tpOk = pcall(function()
-				TeleportService:TeleportToPlaceInstance(PlaceId, chosen.id, plr)
-			end)
-			if not tpOk then
-				lastAttemptedServerId = nil
-			end
+			tpOk = pcall(function() TeleportService:TeleportToPlaceInstance(PlaceId, chosen.id, plr) end)
+			if not tpOk then lastAttemptedServerId = nil end
 		end
-
 		if not tpOk then
 			lastAttemptedServerId = nil
 			setStatusText(statusLbl, "Saltando a server con cupo libre" .. queueNote .. "...", C.Green)
-			local okFallback = pcall(function()
-				TeleportService:Teleport(PlaceId, plr)
-			end)
-			if not okFallback then
+			if not pcall(function() TeleportService:Teleport(PlaceId, plr) end) then
 				resetHopButtonState()
 				setStatusText(statusLbl, "Roblox bloqueo el salto. Toca de nuevo para reintentar.", C.Red)
 			end
@@ -1518,15 +1475,11 @@ local wLayout = Instance.new("UIListLayout"); wLayout.SortOrder = Enum.SortOrder
 local wPad = Instance.new("UIPadding"); wPad.PaddingTop = UDim.new(0, 6); wPad.PaddingBottom = UDim.new(0, 6); wPad.PaddingLeft = UDim.new(0, 6); wPad.PaddingRight = UDim.new(0, 6); wPad.Parent = weaponsListFrame
 
 scanWeaponsFn = function()
-	optionsPopup.Visible = false
-	activeMenuPlayer = nil
+	optionsPopup.Visible = false; activeMenuPlayer = nil
 	for _, child in ipairs(weaponsListFrame:GetChildren()) do
-		if child:IsA("Frame") or child:IsA("TextLabel") then
-			pcall(function() child:Destroy() end)
-		end
+		if child:IsA("Frame") or child:IsA("TextLabel") then pcall(function() child:Destroy() end) end
 	end
 	local allItems, uniqueSet, uniqueNames = {}, {}, {"Todas"}
-
 	for _, otherPlr in ipairs(Players:GetPlayers()) do
 		if otherPlr ~= plr then
 			local found = {}
@@ -1538,7 +1491,6 @@ scanWeaponsFn = function()
 			end
 		end
 	end
-
 	detectedWeaponsList = uniqueNames
 	local exists = false
 	for idx, wName in ipairs(detectedWeaponsList) do if wName == selectedWeaponName then weaponFilterIndex = idx; exists = true; break end end
@@ -1551,9 +1503,7 @@ scanWeaponsFn = function()
 			table.insert(filtered, entry)
 		end
 	end
-	if #filtered == 0 then
-		setStatusText(weaponSearchStatus, string.format("Sin armas (Rareza: %s | Arma: %s).", selectedRarity, selectedWeaponName), C.Red); return
-	end
+	if #filtered == 0 then setStatusText(weaponSearchStatus, string.format("Sin armas (Rareza: %s | Arma: %s).", selectedRarity, selectedWeaponName), C.Red); return end
 	setStatusText(weaponSearchStatus, string.format("Armas: %d | Rareza: %s | Arma: %s", #filtered, selectedRarity, selectedWeaponName), C.Green)
 	for idx, entry in ipairs(filtered) do
 		pcall(function()
@@ -1584,8 +1534,7 @@ refreshWeaponsBtn.MouseButton1Click:Connect(function() scanWeaponsFn() end)
 p = pages["Inventario"]
 sec(p, "INVENTARIO POR JUGADOR EN EL SERVER", 8)
 lbl(p, "Toca la flecha de cada jugador para desplegar o cerrar sus items visibles.", UDim2.new(0, 8, 0, 34), UDim2.new(1, -16, 0, 20), C.Gray, 11)
-local refreshInvBtn = btn(p, "ACTUALIZAR INVENTARIO", UDim2.new(0, 8, 0, 60), UDim2.new(1, -16, 0, 30), C.RedD, 0.1)
-refreshInvBtn.TextSize = 11
+local refreshInvBtn = btn(p, "ACTUALIZAR INVENTARIO", UDim2.new(0, 8, 0, 60), UDim2.new(1, -16, 0, 30), C.RedD, 0.1); refreshInvBtn.TextSize = 11
 local invStatusLbl = lbl(p, "Esperando lectura de jugadores...", UDim2.new(0, 8, 0, 96), UDim2.new(1, -16, 0, 20), C.Gray, 12)
 
 local invListFrame = Instance.new("ScrollingFrame"); invListFrame.Position = UDim2.new(0, 8, 0, 122); invListFrame.Size = UDim2.new(1, -16, 0, 262)
@@ -1596,16 +1545,9 @@ local iLayout = Instance.new("UIListLayout"); iLayout.SortOrder = Enum.SortOrder
 local iPad = Instance.new("UIPadding"); iPad.PaddingTop = UDim.new(0, 6); iPad.PaddingBottom = UDim.new(0, 6); iPad.PaddingLeft = UDim.new(0, 6); iPad.PaddingRight = UDim.new(0, 6); iPad.Parent = invListFrame
 
 scanInventoryFn = function()
-	for _, child in ipairs(invListFrame:GetChildren()) do
-		if child:IsA("Frame") then pcall(function() child:Destroy() end) end
-	end
-
+	for _, child in ipairs(invListFrame:GetChildren()) do if child:IsA("Frame") then pcall(function() child:Destroy() end) end end
 	local serverPlayers = Players:GetPlayers()
-	if #serverPlayers == 0 then
-		setStatusText(invStatusLbl, "No hay jugadores en el servidor.", C.Red)
-		return
-	end
-
+	if #serverPlayers == 0 then setStatusText(invStatusLbl, "No hay jugadores en el servidor.", C.Red); return end
 	setStatusText(invStatusLbl, string.format("Jugadores en el server: %d", #serverPlayers), C.Green)
 
 	for idx, targetPlr in ipairs(serverPlayers) do
@@ -1613,73 +1555,35 @@ scanInventoryFn = function()
 			local uid = tostring(targetPlr.UserId)
 			local isExpanded = expandedInventoryPlayers[uid] == true
 			local items = collectPlayerInventoryEntries(targetPlr)
-
-			local itemRowHeight = 24
-			local headerHeight = 36
+			local itemRowHeight, headerHeight = 24, 36
 			local extraHeight = isExpanded and (math.max(#items, 1) * itemRowHeight + 10) or 0
 
-			local card = Instance.new("Frame")
-			card.Size = UDim2.new(1, 0, 0, headerHeight + extraHeight)
-			card.BackgroundColor3 = C.Panel
-			card.BackgroundTransparency = 0.2
-			card.BorderSizePixel = 0
-			card.LayoutOrder = idx
-			card.ZIndex = 20
-			card.Parent = invListFrame
-			round(card, 6)
-
-			local arrowBtn = btn(card, isExpanded and "▾" or "▸", UDim2.new(0, 6, 0, 5), UDim2.new(0, 28, 0, 26), C.RedD, 0.1)
-			arrowBtn.TextSize = 14
-
-			local titleStr = string.format("%s (%d items)", targetPlr.Name, #items)
-			if targetPlr == plr then
-				titleStr = titleStr .. " [Tu]"
-			end
-			local nameCol = (targetPlr == plr) and C.Gold or C.White
-			lbl(card, titleStr, UDim2.new(0, 42, 0, 0), UDim2.new(1, -50, 0, headerHeight), nameCol, 12)
+			local card = Instance.new("Frame"); card.Size = UDim2.new(1, 0, 0, headerHeight + extraHeight); card.BackgroundColor3 = C.Panel; card.BackgroundTransparency = 0.2; card.BorderSizePixel = 0; card.LayoutOrder = idx; card.ZIndex = 20; card.Parent = invListFrame; round(card, 6)
+			local arrowBtn = btn(card, isExpanded and "▾" or "▸", UDim2.new(0, 6, 0, 5), UDim2.new(0, 28, 0, 26), C.RedD, 0.1); arrowBtn.TextSize = 14
+			local titleStr = string.format("%s (%d items)%s", targetPlr.Name, #items, (targetPlr == plr) and " [Tu]" or "")
+			lbl(card, titleStr, UDim2.new(0, 42, 0, 0), UDim2.new(1, -50, 0, headerHeight), (targetPlr == plr) and C.Gold or C.White, 12)
 
 			if isExpanded then
 				if #items == 0 then
 					lbl(card, "  • Sin items visibles en mano/mochila", UDim2.new(0, 18, 0, headerHeight), UDim2.new(1, -26, 0, itemRowHeight), C.Gray, 11)
 				else
 					for itemIdx, entry in ipairs(items) do
-						local yPos = headerHeight + ((itemIdx - 1) * itemRowHeight)
-						lbl(
-							card,
-							"  • " .. entry.label,
-							UDim2.new(0, 18, 0, yPos),
-							UDim2.new(1, -26, 0, itemRowHeight),
-							RARITY_COLORS[entry.rarity] or C.White,
-							11
-						)
+						lbl(card, "  • " .. entry.label, UDim2.new(0, 18, 0, headerHeight + ((itemIdx - 1) * itemRowHeight)), UDim2.new(1, -26, 0, itemRowHeight), RARITY_COLORS[entry.rarity] or C.White, 11)
 					end
 				end
 			end
-
-			arrowBtn.MouseButton1Click:Connect(function()
-				expandedInventoryPlayers[uid] = not (expandedInventoryPlayers[uid] == true)
-				scanInventoryFn()
-			end)
+			arrowBtn.MouseButton1Click:Connect(function() expandedInventoryPlayers[uid] = not (expandedInventoryPlayers[uid] == true); scanInventoryFn() end)
 		end)
 	end
 end
-
 refreshInvBtn.MouseButton1Click:Connect(function() scanInventoryFn() end)
 
 p = pages["Busqueda global"]
 sec(p, "BUSQUEDA GLOBAL (OMEGA / LEGENDARIA / EPICA)", 8)
-local globalRankBtn = btn(p, "Rango: [ Todo ]", UDim2.new(0, 8, 0, 38), UDim2.new(0.46, -10, 0, 34), C.GoldD, 0.1)
-globalRankBtn.TextSize = 11; globalRankBtn.TextColor3 = C.Gold
-
-local globalWeaponBtn = btn(p, "Arma: [ Todas ]", UDim2.new(0.46, 2, 0, 38), UDim2.new(0.54, -10, 0, 34), C.El, 0.15)
-globalWeaponBtn.TextSize = 11
-
-local globalScanBtn = btn(p, "BUSCAR AHORA", UDim2.new(0, 8, 0, 78), UDim2.new(0.50, -10, 0, 28), C.RedD, 0.1)
-globalScanBtn.TextSize = 11
-
-local globalHopBtn = btn(p, "BUSCAR EN OTRO SERVER", UDim2.new(0.50, 2, 0, 78), UDim2.new(0.50, -10, 0, 28), C.El, 0.15)
-globalHopBtn.TextSize = 10
-
+local globalRankBtn = btn(p, "Rango: [ Todo ]", UDim2.new(0, 8, 0, 38), UDim2.new(0.46, -10, 0, 34), C.GoldD, 0.1); globalRankBtn.TextSize = 11; globalRankBtn.TextColor3 = C.Gold
+local globalWeaponBtn = btn(p, "Arma: [ Todas ]", UDim2.new(0.46, 2, 0, 38), UDim2.new(0.54, -10, 0, 34), C.El, 0.15); globalWeaponBtn.TextSize = 11
+local globalScanBtn = btn(p, "BUSCAR AHORA", UDim2.new(0, 8, 0, 78), UDim2.new(0.50, -10, 0, 28), C.RedD, 0.1); globalScanBtn.TextSize = 11
+local globalHopBtn = btn(p, "BUSCAR EN OTRO SERVER", UDim2.new(0.50, 2, 0, 78), UDim2.new(0.50, -10, 0, 28), C.El, 0.15); globalHopBtn.TextSize = 10
 local globalStatusLbl = lbl(p, "Rango: Todo | Arma: Todas", UDim2.new(0, 8, 0, 110), UDim2.new(1, -16, 0, 20), C.Gray, 12)
 
 local globalResultsFrame = Instance.new("ScrollingFrame"); globalResultsFrame.Position = UDim2.new(0, 8, 0, 134); globalResultsFrame.Size = UDim2.new(1, -16, 0, 250)
@@ -1689,21 +1593,13 @@ round(globalResultsFrame, 8); border(globalResultsFrame, C.Gold, 1)
 local gLayout = Instance.new("UIListLayout"); gLayout.SortOrder = Enum.SortOrder.LayoutOrder; gLayout.Padding = UDim.new(0, 6); gLayout.Parent = globalResultsFrame
 local gPad = Instance.new("UIPadding"); gPad.PaddingTop = UDim.new(0, 6); gPad.PaddingBottom = UDim.new(0, 6); gPad.PaddingLeft = UDim.new(0, 6); gPad.PaddingRight = UDim.new(0, 6); gPad.Parent = globalResultsFrame
 
-local function isAllowedGlobalRarity(rar)
-	return rar == "OMEGA" or rar == "Legendaria" or rar == "Epica"
-end
+local function isAllowedGlobalRarity(rar) return rar == "OMEGA" or rar == "Legendaria" or rar == "Epica" end
 
 local function buildGlobalWeaponsDropdownList()
 	local currentRank = GLOBAL_RANKS[globalRankIdx] or "Todo"
-	local list = {"Todas"}
-	local seen = {["Todas"] = true}
+	local list, seen = {"Todas"}, {["Todas"] = true}
 	for _, catItem in ipairs(FULL_SPANISH_WEAPON_CATALOG) do
-		if currentRank == "Todo" or catItem.rar == currentRank then
-			if not seen[catItem.es] then
-				seen[catItem.es] = true
-				table.insert(list, catItem.es)
-			end
-		end
+		if (currentRank == "Todo" or catItem.rar == currentRank) and not seen[catItem.es] then seen[catItem.es] = true; table.insert(list, catItem.es) end
 	end
 	for _, otherPlr in ipairs(Players:GetPlayers()) do
 		if otherPlr ~= plr then
@@ -1711,12 +1607,7 @@ local function buildGlobalWeaponsDropdownList()
 			collectTools(otherPlr.Character, found); collectTools(otherPlr:FindFirstChild("Backpack"), found)
 			for _, item in ipairs(found) do
 				local esName, rar = getFriendlyToolInfo(item)
-				if isAllowedGlobalRarity(rar) and (currentRank == "Todo" or rar == currentRank) then
-					if not seen[esName] then
-						seen[esName] = true
-						table.insert(list, esName)
-					end
-				end
+				if isAllowedGlobalRarity(rar) and (currentRank == "Todo" or rar == currentRank) and not seen[esName] then seen[esName] = true; table.insert(list, esName) end
 			end
 		end
 	end
@@ -1726,66 +1617,39 @@ end
 
 local function refreshGlobalRankUi()
 	local rk = GLOBAL_RANKS[globalRankIdx] or "Todo"
-	globalRankBtn.Text = "Rango: [ " .. rk .. " ]"
-	local col = RARITY_COLORS[rk] or C.Gold
-	globalRankBtn.TextColor3 = col
+	globalRankBtn.Text = "Rango: [ " .. rk .. " ]"; globalRankBtn.TextColor3 = RARITY_COLORS[rk] or C.Gold
 	buildGlobalWeaponsDropdownList()
-	local wSel = globalWeaponsList[globalWeaponIdx] or "Todas"
-	globalWeaponBtn.Text = "Arma: [ " .. tostring(wSel) .. " ]"
+	globalWeaponBtn.Text = "Arma: [ " .. tostring(globalWeaponsList[globalWeaponIdx] or "Todas") .. " ]"
 end
 
 scanGlobalFn = function()
-	optionsPopup.Visible = false
-	activeMenuPlayer = nil
-	refreshGlobalRankUi()
+	optionsPopup.Visible = false; activeMenuPlayer = nil; refreshGlobalRankUi()
 	for _, child in ipairs(globalResultsFrame:GetChildren()) do
 		if child:IsA("Frame") or child:IsA("TextLabel") then pcall(function() child:Destroy() end) end
 	end
-
 	local rk = GLOBAL_RANKS[globalRankIdx] or "Todo"
 	local wSel = globalWeaponsList[globalWeaponIdx] or "Todas"
 	local matches = {}
-
 	for _, otherPlr in ipairs(Players:GetPlayers()) do
 		if otherPlr ~= plr then
 			local found = {}
 			collectTools(otherPlr.Character, found); collectTools(otherPlr:FindFirstChild("Backpack"), found)
 			for _, item in ipairs(found) do
 				local esName, rar = getFriendlyToolInfo(item)
-				if isAllowedGlobalRarity(rar) then
-					local rankOk = (rk == "Todo") or (rar == rk)
-					local weaponOk = (wSel == "Todas") or (esName == wSel)
-					if rankOk and weaponOk then
-						table.insert(matches, {player = otherPlr, toolName = esName, toolInst = item, rarity = rar})
-					end
+				if isAllowedGlobalRarity(rar) and (rk == "Todo" or rar == rk) and (wSel == "Todas" or esName == wSel) then
+					table.insert(matches, {player = otherPlr, toolName = esName, toolInst = item, rarity = rar})
 				end
 			end
 		end
 	end
-
 	if #matches == 0 then
 		setStatusText(globalStatusLbl, string.format("Rango: %s | Arma: %s — EN ESTE SERVER NO HAY", rk, wSel), C.Red)
-		local emptyCard = Instance.new("Frame")
-		emptyCard.Size = UDim2.new(1, 0, 0, 88)
-		emptyCard.BackgroundColor3 = C.Panel
-		emptyCard.BackgroundTransparency = 0.2
-		emptyCard.BorderSizePixel = 0
-		emptyCard.LayoutOrder = 1
-		emptyCard.ZIndex = 20
-		emptyCard.Parent = globalResultsFrame
-		round(emptyCard, 6)
-
-		local noLbl = lbl(emptyCard, "EN ESTE SERVER NO HAY", UDim2.new(0, 12, 0, 8), UDim2.new(1, -24, 0, 24), C.Red, 14)
-		noLbl.Font = Enum.Font.GothamBold
-
-		local hopInnerBtn = btn(emptyCard, "BUSCAR EN OTRO SERVER", UDim2.new(0, 12, 0, 42), UDim2.new(1, -24, 0, 34), C.GoldD, 0.1)
-		hopInnerBtn.TextSize = 11; hopInnerBtn.TextColor3 = C.Gold
-		hopInnerBtn.MouseButton1Click:Connect(function()
-			executeServerHop(globalStatusLbl, hopInnerBtn)
-		end)
+		local emptyCard = Instance.new("Frame"); emptyCard.Size = UDim2.new(1, 0, 0, 88); emptyCard.BackgroundColor3 = C.Panel; emptyCard.BackgroundTransparency = 0.2; emptyCard.BorderSizePixel = 0; emptyCard.LayoutOrder = 1; emptyCard.ZIndex = 20; emptyCard.Parent = globalResultsFrame; round(emptyCard, 6)
+		local noLbl = lbl(emptyCard, "EN ESTE SERVER NO HAY", UDim2.new(0, 12, 0, 8), UDim2.new(1, -24, 0, 24), C.Red, 14); noLbl.Font = Enum.Font.GothamBold
+		local hopInnerBtn = btn(emptyCard, "BUSCAR EN OTRO SERVER", UDim2.new(0, 12, 0, 42), UDim2.new(1, -24, 0, 34), C.GoldD, 0.1); hopInnerBtn.TextSize = 11; hopInnerBtn.TextColor3 = C.Gold
+		hopInnerBtn.MouseButton1Click:Connect(function() executeServerHop(globalStatusLbl, hopInnerBtn) end)
 		return
 	end
-
 	setStatusText(globalStatusLbl, string.format("Encontrados: %d | Rango: %s | Arma: %s", #matches, rk, wSel), C.Green)
 	for idx, entry in ipairs(matches) do
 		pcall(function()
@@ -1797,28 +1661,10 @@ scanGlobalFn = function()
 	end
 end
 
-globalRankBtn.MouseButton1Click:Connect(function()
-	globalRankIdx = (globalRankIdx % #GLOBAL_RANKS) + 1
-	globalWeaponIdx = 1
-	refreshGlobalRankUi()
-	scanGlobalFn()
-end)
-
-globalWeaponBtn.MouseButton1Click:Connect(function()
-	buildGlobalWeaponsDropdownList()
-	if #globalWeaponsList == 0 then globalWeaponsList = {"Todas"} end
-	globalWeaponIdx = (globalWeaponIdx % #globalWeaponsList) + 1
-	refreshGlobalRankUi()
-	scanGlobalFn()
-end)
-
-globalScanBtn.MouseButton1Click:Connect(function()
-	scanGlobalFn()
-end)
-
-globalHopBtn.MouseButton1Click:Connect(function()
-	executeServerHop(globalStatusLbl, globalHopBtn)
-end)
+globalRankBtn.MouseButton1Click:Connect(function() globalRankIdx = (globalRankIdx % #GLOBAL_RANKS) + 1; globalWeaponIdx = 1; refreshGlobalRankUi(); scanGlobalFn() end)
+globalWeaponBtn.MouseButton1Click:Connect(function() buildGlobalWeaponsDropdownList(); if #globalWeaponsList == 0 then globalWeaponsList = {"Todas"} end; globalWeaponIdx = (globalWeaponIdx % #globalWeaponsList) + 1; refreshGlobalRankUi(); scanGlobalFn() end)
+globalScanBtn.MouseButton1Click:Connect(function() scanGlobalFn() end)
+globalHopBtn.MouseButton1Click:Connect(function() executeServerHop(globalStatusLbl, globalHopBtn) end)
 
 pcall(function()
 	local remotesFolder = ReplicatedStorage:FindFirstChild("Remotes")
@@ -1827,10 +1673,7 @@ pcall(function()
 		sendRemote.OnClientEvent:Connect(function(kind, channel)
 			if closed then return end
 			if kind == "data" and channel == "items" then
-				task.delay(0.15, function()
-					if closed then return end
-					if pages["Inventario"].Visible and scanInventoryFn then scanInventoryFn() end
-				end)
+				task.delay(0.15, function() if not closed and pages["Inventario"].Visible and scanInventoryFn then scanInventoryFn() end end)
 			end
 		end)
 	end
@@ -1872,34 +1715,20 @@ loadServersFn = function(sortMode)
 				local col = C.Green; if srv.playing >= (srv.maxPlayers * 0.75) then col = C.Red elseif srv.playing >= (srv.maxPlayers * 0.4) then col = COLORS.Amarillo end
 				lbl(row, string.format("%d / %d jugadores", srv.playing, srv.maxPlayers), UDim2.new(0, 10, 0, 0), UDim2.new(1, -96, 1, 0), col, 12)
 				local joinB = btn(row, "UNIRSE", UDim2.new(1, -80, 0.5, -12), UDim2.new(0, 72, 0, 24), C.RedD, 0.1); joinB.TextSize = 11
-				joinB.MouseButton1Click:Connect(function()
-					joinB.Text = "..."
-					triedServerIds[srv.id] = true
-					queueScriptOnNextServer(true)
-					pcall(function() TeleportService:TeleportToPlaceInstance(PlaceId, srv.id, plr) end)
-				end)
+				joinB.MouseButton1Click:Connect(function() joinB.Text = "..."; triedServerIds[srv.id] = true; queueScriptOnNextServer(true); pcall(function() TeleportService:TeleportToPlaceInstance(PlaceId, srv.id, plr) end) end)
 			end
 		else
 			local errRow = Instance.new("Frame"); errRow.Size = UDim2.new(1, 0, 0, 64); errRow.BackgroundColor3 = C.Panel; errRow.BackgroundTransparency = 0.2; errRow.BorderSizePixel = 0; errRow.ZIndex = 20; errRow.Parent = serversListFrame; round(errRow, 6)
 			lbl(errRow, "Lista bloqueada por el ejecutor o sin servers.", UDim2.new(0, 10, 0, 4), UDim2.new(1, -20, 0, 20), C.Gray, 11)
 			local hopB = btn(errRow, "SALTO RAPIDO", UDim2.new(0, 10, 0, 28), UDim2.new(1, -20, 0, 28), C.RedD, 0.1); hopB.TextSize = 11
-			hopB.MouseButton1Click:Connect(function()
-				hopB.Text = "SALTANDO..."
-				queueScriptOnNextServer(true)
-				pcall(function() TeleportService:Teleport(PlaceId, plr) end)
-			end)
+			hopB.MouseButton1Click:Connect(function() hopB.Text = "SALTANDO..."; queueScriptOnNextServer(true); pcall(function() TeleportService:Teleport(PlaceId, plr) end) end)
 		end
 	end)
 end
 
 serversSortBtn.MouseButton1Click:Connect(function()
-	if currentSortMode == "Desc" then
-		currentSortMode = "Asc"
-		serversSortBtn.Text = "Servers: ▼ Menor gente"
-	else
-		currentSortMode = "Desc"
-		serversSortBtn.Text = "Servers: ▲ Mayor gente"
-	end
+	if currentSortMode == "Desc" then currentSortMode = "Asc"; serversSortBtn.Text = "Servers: ▼ Menor gente"
+	else currentSortMode = "Desc"; serversSortBtn.Text = "Servers: ▲ Mayor gente" end
 	loadServersFn(currentSortMode)
 end)
 serversRefreshBtn.MouseButton1Click:Connect(function() loadServersFn(currentSortMode) end)
@@ -1908,8 +1737,7 @@ sec(p, "SCRIPT", 356)
 local cs = btn(p, "CERRAR SCRIPT", UDim2.new(0, 8, 0, 384), UDim2.new(0, 180, 0, 36), C.RedD, 0.1); cs.MouseButton1Click:Connect(closeAll)
 
 local function setTab(name)
-	optionsPopup.Visible = false
-	activeMenuPlayer = nil
+	optionsPopup.Visible = false; activeMenuPlayer = nil
 	for k, v in pairs(pages) do v.Visible = (k == name) end
 	for k, b in pairs(tabBtns) do b.BackgroundColor3 = (k == name) and C.RedD or C.El end
 	if name == "Armas" and scanWeaponsFn then scanWeaponsFn()
@@ -1922,68 +1750,26 @@ for k, b in pairs(tabBtns) do b.MouseButton1Click:Connect(function() setTab(k) e
 local dragging, dStart, sPos = false, nil, nil
 top.InputBegan:Connect(function(inp) if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true; dStart = inp.Position; sPos = main.Position end end)
 
-UIS.InputBegan:Connect(function(inp, gameProcessed)
+UIS.InputBegan:Connect(function(inp)
 	if closed then return end
 	if listeningSilentKey then
 		if inp.UserInputType == Enum.UserInputType.Keyboard then
-			if inp.KeyCode == Enum.KeyCode.Escape then
-				listeningSilentKey = false
-				silentKeyBtn.Text = formatSilentKey()
-				silentKeyBtn.BackgroundColor3 = C.RedD
-				return
-			end
-			silentKeyType = "Keyboard"
-			silentKeyCode = inp.KeyCode
-			listeningSilentKey = false
-			silentKeyBtn.Text = formatSilentKey()
-			silentKeyBtn.BackgroundColor3 = C.RedD
-			return
+			if inp.KeyCode == Enum.KeyCode.Escape then listeningSilentKey = false; silentKeyBtn.Text = formatSilentKey(); silentKeyBtn.BackgroundColor3 = C.RedD; return end
+			silentKeyType = "Keyboard"; silentKeyCode = inp.KeyCode; listeningSilentKey = false; silentKeyBtn.Text = formatSilentKey(); silentKeyBtn.BackgroundColor3 = C.RedD; return
 		elseif inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.MouseButton2 or inp.UserInputType == Enum.UserInputType.MouseButton3 then
-			silentKeyType = "Mouse"
-			silentKeyCode = inp.UserInputType
-			listeningSilentKey = false
-			silentKeyBtn.Text = formatSilentKey()
-			silentKeyBtn.BackgroundColor3 = C.RedD
-			return
+			silentKeyType = "Mouse"; silentKeyCode = inp.UserInputType; listeningSilentKey = false; silentKeyBtn.Text = formatSilentKey(); silentKeyBtn.BackgroundColor3 = C.RedD; return
 		end
 	end
 	if listeningNormalKey then
 		if inp.UserInputType == Enum.UserInputType.Keyboard then
-			if inp.KeyCode == Enum.KeyCode.Escape then
-				normalAimKeyType = "None"
-				normalAimKeyCode = nil
-				normalAimKeyHeld = false
-				listeningNormalKey = false
-				normalAimKeyBtn.Text = formatNormalAimKey()
-				normalAimKeyBtn.BackgroundColor3 = C.RedD
-				syncFovCircle()
-				return
-			end
-			normalAimKeyType = "Keyboard"
-			normalAimKeyCode = inp.KeyCode
-			normalAimKeyHeld = false
-			listeningNormalKey = false
-			normalAimKeyBtn.Text = formatNormalAimKey()
-			normalAimKeyBtn.BackgroundColor3 = C.RedD
-			return
+			if inp.KeyCode == Enum.KeyCode.Escape then normalAimKeyType = "None"; normalAimKeyCode = nil; normalAimKeyHeld = false; listeningNormalKey = false; normalAimKeyBtn.Text = formatNormalAimKey(); normalAimKeyBtn.BackgroundColor3 = C.RedD; syncFovCircle(); return end
+			normalAimKeyType = "Keyboard"; normalAimKeyCode = inp.KeyCode; normalAimKeyHeld = false; listeningNormalKey = false; normalAimKeyBtn.Text = formatNormalAimKey(); normalAimKeyBtn.BackgroundColor3 = C.RedD; return
 		elseif inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.MouseButton2 or inp.UserInputType == Enum.UserInputType.MouseButton3 then
-			normalAimKeyType = "Mouse"
-			normalAimKeyCode = inp.UserInputType
-			normalAimKeyHeld = false
-			listeningNormalKey = false
-			normalAimKeyBtn.Text = formatNormalAimKey()
-			normalAimKeyBtn.BackgroundColor3 = C.RedD
-			return
+			normalAimKeyType = "Mouse"; normalAimKeyCode = inp.KeyCode; normalAimKeyHeld = false; listeningNormalKey = false; normalAimKeyBtn.Text = formatNormalAimKey(); normalAimKeyBtn.BackgroundColor3 = C.RedD; return
 		end
 	end
-	if isMatchingSilentInput(inp) then
-		silentKeyHeld = true
-		syncFovCircle()
-	end
-	if isMatchingNormalAimInput(inp) then
-		normalAimKeyHeld = true
-		syncFovCircle()
-	end
+	if isMatchingSilentInput(inp) then silentKeyHeld = true; syncFovCircle() end
+	if isMatchingNormalAimInput(inp) then normalAimKeyHeld = true; syncFovCircle() end
 end)
 
 UIS.InputChanged:Connect(function(inp)
@@ -1994,23 +1780,15 @@ UIS.InputChanged:Connect(function(inp)
 end)
 
 UIS.InputEnded:Connect(function(inp)
-	if isMatchingSilentInput(inp) then
-		silentKeyHeld = false
-		syncFovCircle()
-	end
-	if isMatchingNormalAimInput(inp) then
-		normalAimKeyHeld = false
-		syncFovCircle()
-	end
+	if isMatchingSilentInput(inp) then silentKeyHeld = false; syncFovCircle() end
+	if isMatchingNormalAimInput(inp) then normalAimKeyHeld = false; syncFovCircle() end
 	if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false; dragSlider = nil end
 end)
 
 openBtn.MouseButton1Click:Connect(function() main.Visible = not main.Visible end)
 closeX.MouseButton1Click:Connect(function() main.Visible = false end)
 
-local lastVisualSync = 0
-local VISUAL_SYNC_INTERVAL = 0.08
-
+local lastVisualSync, VISUAL_SYNC_INTERVAL = 0, 0.08
 RunService.RenderStepped:Connect(function(dt)
 	if closed or not gui or not gui.Parent then return end
 	local step = math.min(dt, 0.05)
@@ -2028,6 +1806,7 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 
 	if spdOn or jmpOn then pcall(applyMove) end
+	if emoteSpinActive then pcall(updateHeadSpinEmote, step) end
 	if xpPulseOn then pcall(runXpActivityPulse) end
 
 	if (now - lastVisualSync) >= VISUAL_SYNC_INTERVAL then
@@ -2041,33 +1820,19 @@ RunService.RenderStepped:Connect(function(dt)
 
 	local cam = workspace.CurrentCamera
 	local activeTargetPart = nil
-
 	if cam then
 		if isNormalAimActive() then
 			local targetPart, aimPos, targetChar = getBestTargetInFov(cam, normalAimPart, lockedNormalTargetChar, normalAimMaxDist)
 			lockedNormalTargetChar = targetChar
-			if targetPart and aimPos then
-				activeTargetPart = targetPart
-				applyNormalAim(cam, aimPos, step)
-			end
+			if targetPart and aimPos then activeTargetPart = targetPart; applyNormalAim(cam, aimPos, step) end
 		else
 			lockedNormalTargetChar = nil
 		end
-
-		if not activeTargetPart and isSilentActive() then
-			local sPart = getBestTargetInFov(cam, aimPart, nil, silentAimMaxDist)
-			activeTargetPart = sPart
-		end
-
+		if not activeTargetPart and isSilentActive() then activeTargetPart = getBestTargetInFov(cam, aimPart, nil, silentAimMaxDist) end
 		triggerAutoShot(activeTargetPart)
 	end
 end)
 
-task.delay(3, function()
-	if not closed then
-		queueScriptOnNextServer(true)
-	end
-end)
-
+task.delay(3, function() if not closed then queueScriptOnNextServer(true) end end)
 syncFovCircle(); setTab("Inicio")
-print("[DominoDaFalx] Cargado sin errores")
+print("[DominoDaFalx] Cargado con pestana Emotes y logo CoolText")

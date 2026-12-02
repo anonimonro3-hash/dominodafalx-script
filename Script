@@ -346,16 +346,18 @@ local WordTranslations = {
 local function inferCategoryFromTool(tool, rawText)
 	local l = tostring(rawText or ""):lower()
 	if tool and tool.Parent then
-		for _, desc in ipairs(tool:GetDescendants()) do
-			local dl = tostring(desc.Name or ""):lower()
-			if dl:find("barrel") or dl:find("muzzle") or dl:find("bullet") or dl:find("ammo") or dl:find("slide") or dl:find("trigger") then
-				return "Pistola / Arma"
-			elseif dl:find("blade") or dl:find("edge") or dl:find("bat") or dl:find("club") then
-				return "Arma blanca"
-			elseif dl:find("line") or dl:find("hook") or dl:find("bobber") or dl:find("reel") then
-				return "Cana de pescar"
+		pcall(function()
+			for _, desc in ipairs(tool:GetDescendants()) do
+				local dl = tostring(desc.Name or ""):lower()
+				if dl:find("barrel") or dl:find("muzzle") or dl:find("bullet") or dl:find("ammo") or dl:find("slide") or dl:find("trigger") then
+					return "Pistola / Arma"
+				elseif dl:find("blade") or dl:find("edge") or dl:find("bat") or dl:find("club") then
+					return "Arma blanca"
+				elseif dl:find("line") or dl:find("hook") or dl:find("bobber") or dl:find("reel") then
+					return "Cana de pescar"
+				end
 			end
-		end
+		end)
 	end
 	if l:find("gun") or l:find("pistol") or l:find("shoot") then return "Pistola / Arma" end
 	if l:find("melee") or l:find("knife") or l:find("sword") then return "Arma blanca" end
@@ -437,47 +439,52 @@ local function getFriendlyToolInfo(tool)
 	return esName, rarity
 end
 
+local function round(o, r) local u = Instance.new("UICorner"); u.CornerRadius = UDim.new(0, r or 8); u.Parent = o end
+local function border(o, col, t) local s = Instance.new("UIStroke"); s.Color = col or C.Red; s.Thickness = t or 1; s.Parent = o end
+
 local function createWeaponThumbnail(parent, toolInst, pos, size)
 	local box = Instance.new("Frame")
 	box.Position = pos; box.Size = size; box.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
 	box.BorderSizePixel = 0; box.ZIndex = 21; box.Parent = parent
-	local c = Instance.new("UICner"); c.CornerRadius = UDim.new(0, 7); c.Parent = box
-	local s = Instance.new("UIStroke"); s.Color = C.Red; s.Thickness = 1.2; s.Parent = box
+	round(box, 7)
+	border(box, C.Red, 1.2)
 
 	local hasParts = false
 	if toolInst and toolInst.Parent then
-		local vp = Instance.new("ViewportFrame")
-		vp.Size = UDim2.fromScale(1, 1); vp.BackgroundTransparency = 1; vp.BorderSizePixel = 0; vp.ZIndex = 22; vp.Parent = box
-		local wm = Instance.new("WorldModel"); wm.Parent = vp
-		local mdl = Instance.new("Model"); mdl.Parent = wm
+		pcall(function()
+			local vp = Instance.new("ViewportFrame")
+			vp.Size = UDim2.fromScale(1, 1); vp.BackgroundTransparency = 1; vp.BorderSizePixel = 0; vp.ZIndex = 22; vp.Parent = box
+			local wm = Instance.new("WorldModel"); wm.Parent = vp
+			local mdl = Instance.new("Model"); mdl.Parent = wm
 
-		for _, desc in ipairs(toolInst:GetDescendants()) do
-			if desc:IsA("BasePart") then
-				local ok, cl = pcall(function() return desc:Clone() end)
-				if ok and cl then
-					cl.Anchored = true; cl.CanCollide = false
-					for _, sub in ipairs(cl:GetChildren()) do
-						if sub:IsA("JointInstance") or sub:IsA("Script") or sub:IsA("LocalScript") or sub:IsA("Sound") then
-							sub:Destroy()
+			for _, desc in ipairs(toolInst:GetDescendants()) do
+				if desc:IsA("BasePart") then
+					local ok, cl = pcall(function() return desc:Clone() end)
+					if ok and cl then
+						cl.Anchored = true; cl.CanCollide = false
+						for _, sub in ipairs(cl:GetChildren()) do
+							if sub:IsA("JointInstance") or sub:IsA("Script") or sub:IsA("LocalScript") or sub:IsA("Sound") then
+								pcall(function() sub:Destroy() end)
+							end
 						end
+						cl.Parent = mdl
+						hasParts = true
 					end
-					cl.Parent = mdl
-					hasParts = true
 				end
 			end
-		end
 
-		if hasParts then
-			local cf, sz = mdl:GetBoundingBox()
-			local maxDim = math.max(sz.X, sz.Y, sz.Z, 0.5)
-			local cam = Instance.new("Camera")
-			cam.FieldOfView = 42
-			cam.CFrame = CFrame.lookAt(cf.Position + Vector3.new(maxDim * 1.05, maxDim * 0.4, maxDim * 1.05), cf.Position)
-			cam.Parent = vp
-			vp.CurrentCamera = cam
-		else
-			vp:Destroy()
-		end
+			if hasParts then
+				local cf, sz = mdl:GetBoundingBox()
+				local maxDim = math.max(sz.X, sz.Y, sz.Z, 0.5)
+				local cam = Instance.new("Camera")
+				cam.FieldOfView = 42
+				cam.CFrame = CFrame.lookAt(cf.Position + Vector3.new(maxDim * 1.05, maxDim * 0.4, maxDim * 1.05), cf.Position)
+				cam.Parent = vp
+				vp.CurrentCamera = cam
+			else
+				vp:Destroy()
+			end
+		end)
 	end
 
 	if not hasParts then
@@ -494,8 +501,6 @@ local gui = Instance.new("ScreenGui")
 gui.Name = "DominoDaFalxGui"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999; gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; gui.Parent = pGui
 
-local function round(o, r) local u = Instance.new("UICorner"); u.CornerRadius = UDim.new(0, r or 8); u.Parent = o end
-local function border(o, col, t) local s = Instance.new("UIStroke"); s.Color = col or C.Red; s.Thickness = t or 1; s.Parent = o end
 local function lbl(parent, text, pos, size, col, ts)
 	local l = Instance.new("TextLabel"); l.BackgroundTransparency = 1; l.Position = pos; l.Size = size; l.Text = text
 	l.TextColor3 = col or C.White; l.Font = Enum.Font.Gotham; l.TextSize = ts or 13
@@ -1281,57 +1286,64 @@ end
 
 local function collectTools(container, outList)
 	if not container then return end
-	for _, desc in ipairs(container:GetDescendants()) do if desc:IsA("Tool") then table.insert(outList, desc) end end
+	pcall(function()
+		for _, desc in ipairs(container:GetDescendants()) do
+			if desc:IsA("Tool") then table.insert(outList, desc) end
+		end
+	end)
 end
 
 local function collectOwnArticulosSlots()
 	local results = {}
-	local itemsGui = pGui and pGui:FindFirstChild("Items")
-	local scroll = itemsGui and itemsGui:FindFirstChild("ItemsScrollingFrame", true)
-	if not scroll then return results end
+	pcall(function()
+		local itemsGui = pGui and pGui:FindFirstChild("Items")
+		local scroll = itemsGui and itemsGui:FindFirstChild("ItemsScrollingFrame", true)
+		if not scroll then return end
 
-	for _, slot in ipairs(scroll:GetChildren()) do
-		if slot:IsA("GuiObject") or slot:IsA("Frame") then
-			local rawItemName = nil
-			for _, lblInst in ipairs(slot:GetDescendants()) do
-				if lblInst:IsA("TextLabel") and lblInst.Name == "ItemName" then
-					local txt = tostring(lblInst.Text or "")
-					txt = txt:gsub("^%s+", ""):gsub("%s+$", "")
-					if txt ~= "" and txt ~= "Label" then
-						rawItemName = txt
-						break
-					end
-				end
-			end
-			if rawItemName then
-				local countText = ""
+		for _, slot in ipairs(scroll:GetChildren()) do
+			if slot:IsA("GuiObject") or slot:IsA("Frame") then
+				local rawItemName = nil
 				for _, lblInst in ipairs(slot:GetDescendants()) do
-					if lblInst:IsA("TextLabel") and lblInst.Name == "ItemCount" then
-						local cTxt = tostring(lblInst.Text or "")
-						if cTxt ~= "" then
-							countText = " (" .. cTxt .. ")"
+					if lblInst:IsA("TextLabel") and lblInst.Name == "ItemName" then
+						local txt = tostring(lblInst.Text or "")
+						txt = txt:gsub("^%s+", ""):gsub("%s+$", "")
+						if txt ~= "" and txt ~= "Label" then
+							rawItemName = txt
+							break
 						end
-						break
 					end
 				end
-				local esName, rar = translateVisualSpanish(rawItemName, nil)
-				table.insert(results, {
-					player = plr,
-					ownerLabel = "Tu Inventario",
-					toolName = esName .. countText,
-					rawName = rawItemName,
-					cleanName = esName,
-					toolInst = nil,
-					rarity = rar,
-				})
+				if rawItemName then
+					local countText = ""
+					for _, lblInst in ipairs(slot:GetDescendants()) do
+						if lblInst:IsA("TextLabel") and lblInst.Name == "ItemCount" then
+							local cTxt = tostring(lblInst.Text or "")
+							if cTxt ~= "" then
+								countText = " (" .. cTxt .. ")"
+							end
+							break
+						end
+					end
+					local esName, rar = translateVisualSpanish(rawItemName, nil)
+					table.insert(results, {
+						player = plr,
+						ownerLabel = "Tu Inventario",
+						toolName = esName .. countText,
+						rawName = rawItemName,
+						cleanName = esName,
+						toolInst = nil,
+						rarity = rar,
+					})
+				end
 			end
 		end
-	end
+	end)
 	return results
 end
 
 local function collectPlayerInventoryEntries(targetPlr)
 	local entries = {}
+	if not targetPlr or not targetPlr.Parent then return entries end
 	if targetPlr == plr then
 		for _, artEntry in ipairs(collectOwnArticulosSlots()) do
 			table.insert(entries, {
@@ -1544,10 +1556,12 @@ scanWeaponsFn = function()
 	end
 	setStatusText(weaponSearchStatus, string.format("Armas: %d | Rareza: %s | Arma: %s", #filtered, selectedRarity, selectedWeaponName), C.Green)
 	for idx, entry in ipairs(filtered) do
-		local row = Instance.new("Frame"); row.Size = UDim2.new(1, 0, 0, 58); row.BackgroundColor3 = C.Panel; row.BackgroundTransparency = 0.2; row.BorderSizePixel = 0; row.LayoutOrder = idx; row.ZIndex = 20; row.Parent = weaponsListFrame; round(row, 6)
-		createWeaponThumbnail(row, entry.toolInst, UDim2.new(0, 6, 0.5, -24), UDim2.fromOffset(48, 48))
-		lbl(row, string.format("[%s] %s — %s", entry.rarity, entry.toolName, entry.player.Name), UDim2.new(0, 60, 0, 0), UDim2.new(1, -156, 1, 0), RARITY_COLORS[entry.rarity] or C.White, 12)
-		attachOptionsButtonToRow(row, entry.player, weaponSearchStatus)
+		pcall(function()
+			local row = Instance.new("Frame"); row.Size = UDim2.new(1, 0, 0, 58); row.BackgroundColor3 = C.Panel; row.BackgroundTransparency = 0.2; row.BorderSizePixel = 0; row.LayoutOrder = idx; row.ZIndex = 20; row.Parent = weaponsListFrame; round(row, 6)
+			createWeaponThumbnail(row, entry.toolInst, UDim2.new(0, 6, 0.5, -24), UDim2.fromOffset(48, 48))
+			lbl(row, string.format("[%s] %s — %s", entry.rarity, entry.toolName, entry.player.Name), UDim2.new(0, 60, 0, 0), UDim2.new(1, -156, 1, 0), RARITY_COLORS[entry.rarity] or C.White, 12)
+			attachOptionsButtonToRow(row, entry.player, weaponSearchStatus)
+		end)
 	end
 end
 
@@ -1595,55 +1609,57 @@ scanInventoryFn = function()
 	setStatusText(invStatusLbl, string.format("Jugadores en el server: %d", #serverPlayers), C.Green)
 
 	for idx, targetPlr in ipairs(serverPlayers) do
-		local uid = tostring(targetPlr.UserId)
-		local isExpanded = expandedInventoryPlayers[uid] == true
-		local items = collectPlayerInventoryEntries(targetPlr)
+		pcall(function()
+			local uid = tostring(targetPlr.UserId)
+			local isExpanded = expandedInventoryPlayers[uid] == true
+			local items = collectPlayerInventoryEntries(targetPlr)
 
-		local itemRowHeight = 24
-		local headerHeight = 36
-		local extraHeight = isExpanded and (math.max(#items, 1) * itemRowHeight + 10) or 0
+			local itemRowHeight = 24
+			local headerHeight = 36
+			local extraHeight = isExpanded and (math.max(#items, 1) * itemRowHeight + 10) or 0
 
-		local card = Instance.new("Frame")
-		card.Size = UDim2.new(1, 0, 0, headerHeight + extraHeight)
-		card.BackgroundColor3 = C.Panel
-		card.BackgroundTransparency = 0.2
-		card.BorderSizePixel = 0
-		card.LayoutOrder = idx
-		card.ZIndex = 20
-		card.Parent = invListFrame
-		round(card, 6)
+			local card = Instance.new("Frame")
+			card.Size = UDim2.new(1, 0, 0, headerHeight + extraHeight)
+			card.BackgroundColor3 = C.Panel
+			card.BackgroundTransparency = 0.2
+			card.BorderSizePixel = 0
+			card.LayoutOrder = idx
+			card.ZIndex = 20
+			card.Parent = invListFrame
+			round(card, 6)
 
-		local arrowBtn = btn(card, isExpanded and "▾" or "▸", UDim2.new(0, 6, 0, 5), UDim2.new(0, 28, 0, 26), C.RedD, 0.1)
-		arrowBtn.TextSize = 14
+			local arrowBtn = btn(card, isExpanded and "▾" or "▸", UDim2.new(0, 6, 0, 5), UDim2.new(0, 28, 0, 26), C.RedD, 0.1)
+			arrowBtn.TextSize = 14
 
-		local titleStr = string.format("%s (%d items)", targetPlr.Name, #items)
-		if targetPlr == plr then
-			titleStr = titleStr .. " [Tu]"
-		end
-		local nameCol = (targetPlr == plr) and C.Gold or C.White
-		lbl(card, titleStr, UDim2.new(0, 42, 0, 0), UDim2.new(1, -50, 0, headerHeight), nameCol, 12)
+			local titleStr = string.format("%s (%d items)", targetPlr.Name, #items)
+			if targetPlr == plr then
+				titleStr = titleStr .. " [Tu]"
+			end
+			local nameCol = (targetPlr == plr) and C.Gold or C.White
+			lbl(card, titleStr, UDim2.new(0, 42, 0, 0), UDim2.new(1, -50, 0, headerHeight), nameCol, 12)
 
-		if isExpanded then
-			if #items == 0 then
-				lbl(card, "  • Sin items visibles en mano/mochila", UDim2.new(0, 18, 0, headerHeight), UDim2.new(1, -26, 0, itemRowHeight), C.Gray, 11)
-			else
-				for itemIdx, entry in ipairs(items) do
-					local yPos = headerHeight + ((itemIdx - 1) * itemRowHeight)
-					lbl(
-						card,
-						"  • " .. entry.label,
-						UDim2.new(0, 18, 0, yPos),
-						UDim2.new(1, -26, 0, itemRowHeight),
-						RARITY_COLORS[entry.rarity] or C.White,
-						11
-					)
+			if isExpanded then
+				if #items == 0 then
+					lbl(card, "  • Sin items visibles en mano/mochila", UDim2.new(0, 18, 0, headerHeight), UDim2.new(1, -26, 0, itemRowHeight), C.Gray, 11)
+				else
+					for itemIdx, entry in ipairs(items) do
+						local yPos = headerHeight + ((itemIdx - 1) * itemRowHeight)
+						lbl(
+							card,
+							"  • " .. entry.label,
+							UDim2.new(0, 18, 0, yPos),
+							UDim2.new(1, -26, 0, itemRowHeight),
+							RARITY_COLORS[entry.rarity] or C.White,
+							11
+						)
+					end
 				end
 			end
-		end
 
-		arrowBtn.MouseButton1Click:Connect(function()
-			expandedInventoryPlayers[uid] = not (expandedInventoryPlayers[uid] == true)
-			scanInventoryFn()
+			arrowBtn.MouseButton1Click:Connect(function()
+				expandedInventoryPlayers[uid] = not (expandedInventoryPlayers[uid] == true)
+				scanInventoryFn()
+			end)
 		end)
 	end
 end
@@ -1772,10 +1788,12 @@ scanGlobalFn = function()
 
 	setStatusText(globalStatusLbl, string.format("Encontrados: %d | Rango: %s | Arma: %s", #matches, rk, wSel), C.Green)
 	for idx, entry in ipairs(matches) do
-		local row = Instance.new("Frame"); row.Size = UDim2.new(1, 0, 0, 58); row.BackgroundColor3 = C.Panel; row.BackgroundTransparency = 0.2; row.BorderSizePixel = 0; row.LayoutOrder = idx; row.ZIndex = 20; row.Parent = globalResultsFrame; round(row, 6)
-		createWeaponThumbnail(row, entry.toolInst, UDim2.new(0, 6, 0.5, -24), UDim2.fromOffset(48, 48))
-		lbl(row, string.format("[%s] %s — %s", entry.rarity, entry.toolName, entry.player.Name), UDim2.new(0, 60, 0, 0), UDim2.new(1, -156, 1, 0), RARITY_COLORS[entry.rarity] or C.White, 12)
-		attachOptionsButtonToRow(row, entry.player, globalStatusLbl)
+		pcall(function()
+			local row = Instance.new("Frame"); row.Size = UDim2.new(1, 0, 0, 58); row.BackgroundColor3 = C.Panel; row.BackgroundTransparency = 0.2; row.BorderSizePixel = 0; row.LayoutOrder = idx; row.ZIndex = 20; row.Parent = globalResultsFrame; round(row, 6)
+			createWeaponThumbnail(row, entry.toolInst, UDim2.new(0, 6, 0.5, -24), UDim2.fromOffset(48, 48))
+			lbl(row, string.format("[%s] %s — %s", entry.rarity, entry.toolName, entry.player.Name), UDim2.new(0, 60, 0, 0), UDim2.new(1, -156, 1, 0), RARITY_COLORS[entry.rarity] or C.White, 12)
+			attachOptionsButtonToRow(row, entry.player, globalStatusLbl)
+		end)
 	end
 end
 
@@ -1950,7 +1968,7 @@ UIS.InputBegan:Connect(function(inp, gameProcessed)
 			return
 		elseif inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.MouseButton2 or inp.UserInputType == Enum.UserInputType.MouseButton3 then
 			normalAimKeyType = "Mouse"
-			normalAimKeyCode = inp.KeyCode
+			normalAimKeyCode = inp.UserInputType
 			normalAimKeyHeld = false
 			listeningNormalKey = false
 			normalAimKeyBtn.Text = formatNormalAimKey()

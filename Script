@@ -1027,34 +1027,90 @@ local function collectPlayerInventoryEntries(targetPlr)
 	return entries
 end
 
+local function isValidOpenServer(srv)
+	return type(srv) == "table"
+		and type(srv.id) == "string"
+		and srv.id ~= ""
+		and srv.id ~= JobId
+		and type(srv.playing) == "number"
+		and type(srv.maxPlayers) == "number"
+		and srv.maxPlayers > 0
+		and srv.playing < srv.maxPlayers
+end
+
 local function fetchPublicServersList(sortMode)
 	local serversFound = {}
+	local orderParam = (sortMode == "Asc") and "Asc" or "Desc"
 	pcall(function()
-		local url = string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=%s&limit=100", PlaceId, sortMode or "Asc")
+		local url = string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=%s&limit=100", PlaceId, orderParam)
 		local req = (syn and syn.request) or (http and http.request) or request; local body = ""
 		if req then local rOk, res = pcall(req, {Url = url, Method = "GET"}); if rOk and type(res) == "table" and res.Body then body = res.Body end end
 		if body == "" and game.HttpGet then pcall(function() body = game:HttpGet(url) end) end
 		if body ~= "" then
 			local dOk, parsed = pcall(function() return HttpService:JSONDecode(body) end)
-			if dOk and parsed and parsed.data then
-				local openServers = {}
-				local fallbackOpenServers = {}
+			if dOk and parsed and type(parsed.data) == "table" then
+				local seenIds = {}
 				for _, srv in ipairs(parsed.data) do
-					if srv.playing and srv.maxPlayers and srv.id and srv.id ~= JobId and not triedServerIds[srv.id] then
-						if srv.playing < srv.maxPlayers then
-							table.insert(fallbackOpenServers, srv)
-							if srv.playing <= (srv.maxPlayers - 2) then
-								table.insert(openServers, srv)
-							end
-						end
+					if isValidOpenServer(srv) and not seenIds[srv.id] then
+						seenIds[srv.id] = true
+						table.insert(serversFound, srv)
 					end
 				end
-				serversFound = (#openServers > 0) and openServers or fallbackOpenServers
 			end
 		end
 	end)
-	if #serversFound > 0 then cachedPublicServers = serversFound end
+
+	if #serversFound > 0 then
+		table.sort(serversFound, function(a, b)
+			if orderParam == "Asc" then
+				if a.playing == b.playing then return tostring(a.id) < tostring(b.id) end
+				return a.playing < b.playing
+			else
+				if a.playing == b.playing then return tostring(a.id) < tostring(b.id) end
+				return a.playing > b.playing
+			end
+		end)
+		cachedPublicServers = serversFound
+	end
 	return serversFound
+end
+
+local function pickVariedHighPopServer()
+	local fetched = fetchPublicServersList("Desc")
+	local pool = (#fetched > 0) and fetched or cachedPublicServers
+
+	local freshCandidates = {}
+	local fallbackAllOpen = {}
+	for _, srv in ipairs(pool) do
+		if isValidOpenServer(srv) then
+			table.insert(fallbackAllOpen, srv)
+			if not triedServerIds[srv.id] then
+				table.insert(freshCandidates, srv)
+			end
+		end
+	end
+
+	-- Si ya se probaron todos los abiertos encontrados, reiniciar historial conservando el server actual
+	if #freshCandidates == 0 and #fallbackAllOpen > 0 then
+		triedServerIds = { [JobId] = true }
+		for _, srv in ipairs(fallbackAllOpen) do
+			table.insert(freshCandidates, srv)
+		end
+	end
+
+	if #freshCandidates == 0 then
+		return nil
+	end
+
+	-- Ordenados de mayor a menor poblacion (sin llenos), tomamos entre el top variado para evitar repetir siempre el mismo
+	table.sort(freshCandidates, function(a, b)
+		if a.playing == b.playing then return tostring(a.id) < tostring(b.id) end
+		return a.playing > b.playing
+	end)
+
+	local windowSize = math.min(#freshCandidates, 12)
+	local pickedIndex = math.random(1, windowSize)
+	return freshCandidates[pickedIndex]
 end
 
 local function executeServerHop(statusLbl, buttonObj)
@@ -1067,7 +1123,7 @@ local function executeServerHop(statusLbl, buttonObj)
 	lastHopBtnObj = buttonObj
 	lastHopPrevText = (buttonObj and buttonObj.Text and buttonObj.Text ~= "BUSCANDO...") and buttonObj.Text or "BUSCAR EN OTRO SERVER"
 	if buttonObj then buttonObj.Text = "BUSCANDO..." end
-	setStatusText(statusLbl, "Buscando servidor con cupo libre...", C.Gray)
+	setStatusText(statusLbl, "Buscando servidores variados (mayor a menor, sin llenos)...", C.Gray)
 
 	task.delay(4, function()
 		if isHoppingServer then
@@ -1083,34 +1139,24 @@ local function executeServerHop(statusLbl, buttonObj)
 	task.spawn(function()
 		local queued = queueScriptOnNextServer(true)
 		local queueNote = queued and " (Auto-ejecucion lista)" or ""
-		local list = fetchPublicServersList("Asc")
-		if #list == 0 then
-			local filteredCache = {}
-			for _, srv in ipairs(cachedPublicServers) do
-				if srv.id and srv.id ~= JobId and not triedServerIds[srv.id] and (not srv.playing or not srv.maxPlayers or srv.playing < srv.maxPlayers) then
-					table.insert(filteredCache, srv)
-				end
-			end
-			list = filteredCache
-		end
+		local chosen = pickVariedHighPopServer()
 
 		local tpOk = false
-		if #list > 0 then
-			local chosen = list[math.random(1, math.min(#list, 15))]
+		if chosen then
 			lastAttemptedServerId = chosen.id
-			setStatusText(statusLbl, string.format("Entrando (%d/%d libre)%s...", chosen.playing, chosen.maxPlayers, queueNote), C.Green)
+			triedServerIds[chosen.id] = true
+			setStatusText(statusLbl, string.format("Entrando a server %d/%d jugadores%s...", chosen.playing, chosen.maxPlayers, queueNote), C.Green)
 			tpOk = pcall(function()
 				TeleportService:TeleportToPlaceInstance(PlaceId, chosen.id, plr)
 			end)
 			if not tpOk then
-				triedServerIds[chosen.id] = true
 				lastAttemptedServerId = nil
 			end
 		end
 
 		if not tpOk then
 			lastAttemptedServerId = nil
-			setStatusText(statusLbl, "Saltando a server con espacio" .. queueNote .. "...", C.Green)
+			setStatusText(statusLbl, "Saltando a server con cupo libre" .. queueNote .. "...", C.Green)
 			local okFallback = pcall(function()
 				TeleportService:Teleport(PlaceId, plr)
 			end)
@@ -1456,8 +1502,8 @@ tog(p, "Lluvia 0 / 1", 38, true, function(s) rainOn = s; rain.Visible = s end)
 tog(p, "Boton flotante", 84, true, function(s) openBtn.Visible = s end)
 
 sec(p, "SERVERS", 134)
-local currentSortMode = "Asc"
-local serversSortBtn = btn(p, "Servers: ▼ Menor gente", UDim2.new(0, 8, 0, 162), UDim2.new(0.68, -10, 0, 32), C.RedD, 0.1); serversSortBtn.TextSize = 12
+local currentSortMode = "Desc"
+local serversSortBtn = btn(p, "Servers: ▲ Mayor gente", UDim2.new(0, 8, 0, 162), UDim2.new(0.68, -10, 0, 32), C.RedD, 0.1); serversSortBtn.TextSize = 12
 local serversRefreshBtn = btn(p, "ACTUALIZAR", UDim2.new(0.68, 2, 0, 162), UDim2.new(0.32, -10, 0, 32), C.El, 0.15); serversRefreshBtn.TextSize = 11
 
 local serversListFrame = Instance.new("ScrollingFrame"); serversListFrame.Position = UDim2.new(0, 8, 0, 200); serversListFrame.Size = UDim2.new(1, -16, 0, 145)
@@ -1476,7 +1522,6 @@ loadServersFn = function(sortMode)
 		local serversFound = fetchPublicServersList(currentSortMode)
 		pcall(function() loadingRow:Destroy() end)
 		if #serversFound > 0 then
-			table.sort(serversFound, function(a, b) if currentSortMode == "Asc" then return a.playing < b.playing end; return a.playing > b.playing end)
 			for i, srv in ipairs(serversFound) do
 				local row = Instance.new("Frame"); row.Size = UDim2.new(1, 0, 0, 34); row.BackgroundColor3 = C.Panel; row.BackgroundTransparency = 0.2; row.BorderSizePixel = 0; row.LayoutOrder = i; row.ZIndex = 20; row.Parent = serversListFrame; round(row, 6)
 				local col = C.Green; if srv.playing >= (srv.maxPlayers * 0.75) then col = C.Red elseif srv.playing >= (srv.maxPlayers * 0.4) then col = COLORS.Amarillo end
@@ -1484,6 +1529,7 @@ loadServersFn = function(sortMode)
 				local joinB = btn(row, "UNIRSE", UDim2.new(1, -80, 0.5, -12), UDim2.new(0, 72, 0, 24), C.RedD, 0.1); joinB.TextSize = 11
 				joinB.MouseButton1Click:Connect(function()
 					joinB.Text = "..."
+					triedServerIds[srv.id] = true
 					queueScriptOnNextServer(true)
 					pcall(function() TeleportService:TeleportToPlaceInstance(PlaceId, srv.id, plr) end)
 				end)
@@ -1502,12 +1548,12 @@ loadServersFn = function(sortMode)
 end
 
 serversSortBtn.MouseButton1Click:Connect(function()
-	if currentSortMode == "Asc" then
-		currentSortMode = "Desc"
-		serversSortBtn.Text = "Servers: ▲ Mayor gente"
-	else
+	if currentSortMode == "Desc" then
 		currentSortMode = "Asc"
 		serversSortBtn.Text = "Servers: ▼ Menor gente"
+	else
+		currentSortMode = "Desc"
+		serversSortBtn.Text = "Servers: ▲ Mayor gente"
 	end
 	loadServersFn(currentSortMode)
 end)

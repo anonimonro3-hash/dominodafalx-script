@@ -246,7 +246,7 @@ local function addGlow(targetObj, speed)
 		ColorSequenceKeypoint.new(0.80, C.RedD), ColorSequenceKeypoint.new(1.00, C.RedD)
 	})
 	grad.Parent = st
-	return grad, speed or 140
+	return grad, speed or 140, st
 end
 
 local gui = Instance.new("ScreenGui")
@@ -299,8 +299,8 @@ miniBall.Active = true
 miniBall.ZIndex = 90
 miniBall.Parent = gui
 round(miniBall, 32)
-local miniBallGlow, miniBallGlowSpeed = addGlow(miniBall, 170)
-miniBallGlow.Thickness = 2.4
+local miniBallGlow, miniBallGlowSpeed, miniBallStroke = addGlow(miniBall, 170)
+miniBallStroke.Thickness = 2.4
 
 local miniBallImg = Instance.new("ImageLabel")
 miniBallImg.Size = UDim2.fromScale(1, 1)
@@ -342,8 +342,8 @@ main.ClipsDescendants = true
 main.ZIndex = 10
 main.Parent = gui
 round(main, 14)
-local mainGlow, mainGlowSpeed = addGlow(main, 130)
-mainGlow.Thickness = 1.8
+local mainGlow, mainGlowSpeed, mainStroke = addGlow(main, 130)
+mainStroke.Thickness = 1.8
 
 local rain = Instance.new("Frame")
 rain.Size = UDim2.new(1, 0, 1, 0)

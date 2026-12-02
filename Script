@@ -1,4 +1,4 @@
-print("[DOMINO] Cargando Hub Completo (Bloques 1 + 2 + 3 + Combate/Tracers/Lineas)...")
+print("[DOMINO] Cargando Hub Completo (Bloques 1 + 2 + 3)...")
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -65,7 +65,7 @@ local S = {
 	showFovOn = false, fovVal = 170, visTransp = 25, rainOn = true,
 	lastVisualSync = 0, VISUAL_SYNC_INTERVAL = 0.08,
 	-- Combate
-	ignoreNpcsEnabled = false, cachedTargets = {}, lastTargetsRefresh = 0, TARGETS_REFRESH_INTERVAL = 0.2,
+	ignoreNpcsEnabled = false, cachedTargets = {}, lastTargetsRefresh = 0, TARGETS_REFRESH_INTERVAL = 0.25,
 	silentEnabled = false, autoShootEnabled = false, silentKeyHeld = false, listeningSilentKey = false,
 	silentKeyBtn = nil, silentKeyType = "Keyboard", silentKeyCode = Enum.KeyCode.E,
 	aimPart = "Cabeza", silentAimMaxDist = 350,
@@ -73,9 +73,6 @@ local S = {
 	normalAimKeyHeld = false, listeningNormalKey = false, normalAimKeyBtn = nil,
 	normalAimKeyType = "None", normalAimKeyCode = nil, lockedNormalTargetChar = nil,
 	fastBulletEnabled = false, bulletDelayMs = 45, lastShotTick = 0,
-	-- Balas y Lineas extra
-	bulletTracersEnabled = true, tracerDuration = 0.28, activeTracers = {}, lastTracerSpawn = 0,
-	aimLineEnabled = true, currentAimPart = nil, currentAimPos = nil,
 	-- Emotes & XP
 	xpPulseOn = false, xpPulseStatusLbl = nil, lastXpPulseTick = 0,
 	emoteSpinActive = false, emoteSpinEndTick = 0, emoteSpinAngle = 0,
@@ -128,17 +125,23 @@ local FULL_SPANISH_WEAPON_CATALOG = {
 	{es = "Cuchillo tactico", rar = "Legendaria"}, {es = "Pala oxidada", rar = "Legendaria"},
 	{es = "Pala", rar = "Legendaria"}, {es = "Hacha", rar = "Legendaria"},
 	{es = "Calabaza explosiva", rar = "Legendaria"}, {es = "Cana de pescar definitiva", rar = "Legendaria"},
-	{es = "Escopeta doble canon", rar = "Epica"}, {es = "Escopeta", rar = "Epica"},
+	{es = "Escopeta doble canon", rar = "Epica"}, {es = "De cañon doble", rar = "Epica"},
+	{es = "Scorpion", rar = "Epica"}, {es = "Escopeta", rar = "Epica"},
 	{es = "Rifle", rar = "Epica"}, {es = "Subfusil", rar = "Epica"},
 	{es = "Subfusil Draco", rar = "Epica"}, {es = "Subfusil Escorpion", rar = "Epica"},
 	{es = "Subfusil Uzi", rar = "Epica"}, {es = "Revolver Python", rar = "Epica"},
 	{es = "Lanzallamas", rar = "Epica"}, {es = "Granada", rar = "Epica"},
 	{es = "Cuchillo de combate", rar = "Epica"}, {es = "Machete", rar = "Epica"},
 	{es = "Espada", rar = "Epica"}, {es = "Cana de pescar avanzada", rar = "Epica"},
-	{es = "Cana de pescar profesional", rar = "Epica"}
+	{es = "Cana de pescar profesional", rar = "Epica"},
+	{es = "Barra de acero", rar = "Comun"}, {es = "P226", rar = "Comun"}
 }
 
 local ExactPhraseMap = {
+	["821805"] = {es = "Barra de acero", rar = "Comun"},
+	["76333"] = {es = "P226", rar = "Comun"},
+	["254455"] = {es = "Scorpion", rar = "Epica"},
+	["246622"] = {es = "De cañon doble", rar = "Epica"},
 	["ultimate fishing rod"] = {es = "Cana de pescar definitiva", rar = "Legendaria"},
 	["advanced fishing rod"] = {es = "Cana de pescar avanzada", rar = "Epica"},
 	["pro fishing rod"] = {es = "Cana de pescar profesional", rar = "Epica"},
@@ -276,15 +279,6 @@ tracerLine.BorderSizePixel = 0
 tracerLine.Visible = false
 tracerLine.ZIndex = 2
 tracerLine.Parent = tracerGui
-
-local aimSnapLine = Instance.new("Frame")
-aimSnapLine.Name = "AimTargetLine"
-aimSnapLine.AnchorPoint = Vector2.new(0, 0.5)
-aimSnapLine.BackgroundColor3 = C.RedBright
-aimSnapLine.BorderSizePixel = 0
-aimSnapLine.Visible = false
-aimSnapLine.ZIndex = 2
-aimSnapLine.Parent = tracerGui
 
 local fovFrame = Instance.new("Frame")
 fovFrame.Name = "FovCircle"
@@ -904,7 +898,7 @@ do
 	end)
 end
 
--- Movimiento, Visuales, FOV, Lineas, Tracers y Emotes
+-- Movimiento, Visuales, FOV y Emotes
 do
 	Fns.applyMove = function()
 		local me = Fns.getCharInfo(plr)
@@ -923,76 +917,6 @@ do
 		end
 	end
 
-	Fns.clearAllTracers = function()
-		for i = #S.activeTracers, 1, -1 do
-			local tr = S.activeTracers[i]
-			if tr and tr.Parent then pcall(function() tr:Destroy() end) end
-			table.remove(S.activeTracers, i)
-		end
-	end
-
-	Fns.spawnBulletTracer = function(startPos, endPos, col)
-		if S.closed or not S.bulletTracersEnabled then return end
-		if typeof(startPos) ~= "Vector3" or typeof(endPos) ~= "Vector3" then return end
-		local dist = (endPos - startPos).Magnitude
-		if dist < 0.25 or dist > 2000 then return end
-		local now = os.clock()
-		if (now - S.lastTracerSpawn) < 0.02 then return end
-		S.lastTracerSpawn = now
-
-		pcall(function()
-			local part = Instance.new("Part")
-			part.Name = "DominoBulletTracer"
-			part.Anchored = true
-			part.CanCollide = false
-			part.CanQuery = false
-			part.CanTouch = false
-			part.CastShadow = false
-			part.Material = Enum.Material.Neon
-			part.Color = col or C.Gold
-			part.Transparency = 0.12
-			part.Size = Vector3.new(0.1, 0.1, dist)
-			part.CFrame = CFrame.lookAt(startPos, endPos) * CFrame.new(0, 0, -dist * 0.5)
-			part.Parent = workspace
-
-			table.insert(S.activeTracers, part)
-			task.delay(S.tracerDuration, function()
-				for idx, item in ipairs(S.activeTracers) do
-					if item == part then
-						table.remove(S.activeTracers, idx)
-						break
-					end
-				end
-				if part and part.Parent then
-					pcall(function() part:Destroy() end)
-				end
-			end)
-		end)
-	end
-
-	Fns.getShotOriginPos = function(cam)
-		local me = Fns.getCharInfo(plr)
-		if me and me.char then
-			local tool = me.char:FindFirstChildOfClass("Tool")
-			if tool then
-				for _, desc in ipairs(tool:GetDescendants()) do
-					if desc:IsA("BasePart") then
-						local n = tostring(desc.Name):lower()
-						if n:find("muzzle") or n:find("barrel") or n:find("tip") or n:find("firepoint") then
-							return desc.Position
-						end
-					end
-				end
-				local handle = tool:FindFirstChild("Handle")
-				if handle and handle:IsA("BasePart") then
-					return handle.Position
-				end
-			end
-			if me.chest then return me.chest.Position + Vector3.new(0, 0.4, 0) end
-		end
-		return cam and cam.CFrame.Position or Vector3.zero
-	end
-
 	Fns.syncVisuals = function()
 		local baseCol = COLORS[S.espColName] or COLORS.Celeste
 		local myInfo = Fns.getCharInfo(plr)
@@ -1008,7 +932,7 @@ do
 						if not h or not h.Parent then h = Instance.new("Highlight"); h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop; S.hls[p] = h end
 						h.Adornee = info.char; h.OutlineColor = col; h.FillColor = C.Gold; h.FillTransparency = isMarked and 0.65 or 1; h.OutlineTransparency = 0; h.Parent = info.char
 					elseif h then pcall(function() h:Destroy() end); S.hls[p] = nil end
-				elseif S.hls[p] then pcall(function() h:Destroy() end); S.hls[p] = nil end
+				elseif S.hls[p] then pcall(function() S.hls[p]:Destroy() end); S.hls[p] = nil end
 
 				if S.nameTagOn then
 					local bb = S.nameTags[p]
@@ -1021,7 +945,7 @@ do
 						bb.Adornee = info.head; local tl = bb:FindFirstChildOfClass("TextLabel")
 						if tl then tl.Text = (p.DisplayName ~= "" and p.DisplayName) or p.Name; tl.TextColor3 = col end
 					elseif bb then pcall(function() bb:Destroy() end); S.nameTags[p] = nil end
-				elseif S.nameTags[p] then pcall(function() bb:Destroy() end); S.nameTags[p] = nil end
+				elseif S.nameTags[p] then pcall(function() S.nameTags[p]:Destroy() end); S.nameTags[p] = nil end
 
 				if S.weaponTagOn then
 					local wb = S.weaponTags[p]
@@ -1037,7 +961,7 @@ do
 						local tl = wb:FindFirstChildOfClass("TextLabel")
 						if tl then tl.Text = string.format("[%s] | %s studs", handText, distStr); tl.TextColor3 = isMarked and C.Gold or (tool and C.Green or C.Gray) end
 					elseif wb then pcall(function() wb:Destroy() end); S.weaponTags[p] = nil end
-				elseif S.weaponTags[p] then pcall(function() wb:Destroy() end); S.weaponTags[p] = nil end
+				elseif S.weaponTags[p] then pcall(function() S.weaponTags[p]:Destroy() end); S.weaponTags[p] = nil end
 			end
 		end
 	end
@@ -1052,26 +976,6 @@ do
 		local delta = Vector2.new(sp.X, sp.Y) - startPos
 		if delta.Magnitude < 2 then tracerLine.Visible = false; return end
 		tracerLine.Position = UDim2.fromOffset(startPos.X, startPos.Y); tracerLine.Size = UDim2.fromOffset(delta.Magnitude, 1.5); tracerLine.Rotation = math.deg(math.atan2(delta.Y, delta.X)); tracerLine.Visible = true
-	end
-
-	Fns.updateAimLine = function(targetPart)
-		if S.closed or not S.aimLineEnabled or not targetPart or not targetPart.Parent then
-			aimSnapLine.Visible = false
-			return
-		end
-		local cam = workspace.CurrentCamera
-		if not cam then aimSnapLine.Visible = false; return end
-		local sp, onScreen = cam:WorldToViewportPoint(targetPart.Position)
-		if not onScreen or sp.Z <= 0 then aimSnapLine.Visible = false; return end
-		local vp = cam.ViewportSize
-		local startPos = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
-		local delta = Vector2.new(sp.X, sp.Y) - startPos
-		if delta.Magnitude < 2 then aimSnapLine.Visible = false; return end
-		aimSnapLine.BackgroundColor3 = Fns.isSilentActive() and C.Green or C.RedBright
-		aimSnapLine.Position = UDim2.fromOffset(startPos.X, startPos.Y)
-		aimSnapLine.Size = UDim2.fromOffset(delta.Magnitude, 2)
-		aimSnapLine.Rotation = math.deg(math.atan2(delta.Y, delta.X))
-		aimSnapLine.Visible = true
 	end
 
 	local function resetCam()
@@ -1178,12 +1082,11 @@ do
 	end
 
 	Fns.destroyHub = function()
-		if S.closed then return end; S.closed = true; Fns.cleanupSpinEmote(); Fns.clearAllTracers()
+		if S.closed then return end; S.closed = true; Fns.cleanupSpinEmote()
 		S.espOn = false; S.nameTagOn = false; S.weaponTagOn = false; S.specOn = false; S.xpPulseOn = false
 		S.silentEnabled = false; S.autoShootEnabled = false; S.normalAimEnabled = false; S.fastBulletEnabled = false
-		S.bulletTracersEnabled = false; S.aimLineEnabled = false; S.currentAimPart = nil; S.currentAimPos = nil
 		S.silentKeyHeld = false; S.normalAimKeyHeld = false; S.showFovOn = false; S.markedPlayer = nil; S.activeMenuPlayer = nil
-		fovFrame.Visible = false; tracerLine.Visible = false; aimSnapLine.Visible = false; miniBall.Visible = false
+		fovFrame.Visible = false; tracerLine.Visible = false; miniBall.Visible = false
 		if S.optionsPopup then S.optionsPopup.Visible = false end
 		resetCam(); clearMap(S.hls); clearMap(S.nameTags); clearMap(S.weaponTags)
 		if tracerGui and tracerGui.Parent then pcall(function() tracerGui:Destroy() end) end
@@ -1191,7 +1094,7 @@ do
 	end
 end
 
--- Combate (Silent Aim + Mouse Hook + Auto Fire estricto + Tracers hacia la linea/objetivo)
+-- Combate (Silent Aim + Aim Normal + Auto Disparar + Bala Rápida)
 do
 	local function fmtKey(kt, kc)
 		if not kt or kt == "None" or not kc then return "Siempre (Sin tecla)" end
@@ -1249,62 +1152,21 @@ do
 		end)
 	end
 
-	-- Solo dispara automáticamente si Auto Disparar está ON y hay objetivo válido
-	Fns.triggerAutoShot = function(precomputedPart, precomputedPos)
-		if S.closed or S.specOn or not S.autoShootEnabled then return end
-		local silentFiring = Fns.isSilentActive()
-		local normalFiring = Fns.isNormalAimActive()
+	Fns.triggerAutoShot = function(precomputedPart)
+		if S.closed or S.specOn then return end
+		local silentFiring = Fns.isSilentActive() and (S.autoShootEnabled or S.fastBulletEnabled)
+		local normalFiring = Fns.isNormalAimActive() and S.fastBulletEnabled
 		if not silentFiring and not normalFiring then return end
 		local targetPart = precomputedPart
-		local aimPos = precomputedPos
-		if not targetPart then
-			local cam = workspace.CurrentCamera
-			if not cam then return end
-			targetPart, aimPos = Fns.getBestTargetInFov(cam, silentFiring and S.aimPart or S.normalAimPart, nil, silentFiring and S.silentAimMaxDist or S.normalAimMaxDist)
-		end
+		if not targetPart then local cam = workspace.CurrentCamera; if not cam then return end; targetPart = Fns.getBestTargetInFov(cam, Fns.isSilentActive() and S.aimPart or S.normalAimPart, nil, Fns.isSilentActive() and S.silentAimMaxDist or S.normalAimMaxDist) end
 		if not targetPart or not targetPart.Parent then return end
-		aimPos = aimPos or targetPart.Position
-		local intervalSec = S.fastBulletEnabled and math.max(0.03, S.bulletDelayMs / 1000) or 0.12
+		local intervalSec = S.fastBulletEnabled and math.max(0.03, S.bulletDelayMs / 1000) or 0.1
 		local now = os.clock(); if now - S.lastShotTick < intervalSec then return end; S.lastShotTick = now
 		pcall(function()
-			local cam = workspace.CurrentCamera
-			Fns.spawnBulletTracer(Fns.getShotOriginPos(cam), aimPos, silentFiring and C.Green or C.RedBright)
-			if typeof(mouse1press) == "function" and typeof(mouse1release) == "function" then
-				mouse1press()
-				task.delay(math.min(0.015, intervalSec * 0.35), function() pcall(mouse1release) end)
-			elseif typeof(mouse1click) == "function" then
-				mouse1click()
-			else
-				local tool = plr.Character and plr.Character:FindFirstChildOfClass("Tool")
-				if tool and typeof(tool.Activate) == "function" then tool:Activate() end
-			end
+			if typeof(mouse1press) == "function" and typeof(mouse1release) == "function" then mouse1press(); task.delay(math.min(0.015, intervalSec * 0.35), function() pcall(mouse1release) end)
+			elseif typeof(mouse1click) == "function" then mouse1click()
+			else local tool = plr.Character and plr.Character:FindFirstChildOfClass("Tool"); if tool and typeof(tool.Activate) == "function" then tool:Activate() end end
 		end)
-	end
-
-	local function redirectArgsTowardTarget(args, targetPart, aimPos)
-		local modified = false
-		for i, v in ipairs(args) do
-			if typeof(v) == "Instance" and v:IsA("BasePart") then
-				local pName = tostring(v.Name):lower()
-				if pName == "head" or pName == "torso" or pName == "uppertorso" or pName == "lowertorso" or pName == "humanoidrootpart" or (v.Parent and v.Parent:FindFirstChildOfClass("Humanoid")) then
-					args[i] = targetPart
-					modified = true
-				end
-			elseif typeof(v) == "Vector3" then
-				args[i] = aimPos
-				modified = true
-			elseif typeof(v) == "CFrame" then
-				args[i] = CFrame.lookAt(v.Position, aimPos)
-				modified = true
-			elseif typeof(v) == "Ray" then
-				local delta = aimPos - v.Origin
-				if delta.Magnitude > 0.001 then
-					args[i] = Ray.new(v.Origin, delta.Unit * math.max(v.Direction.Magnitude, 1))
-					modified = true
-				end
-			end
-		end
-		return modified
 	end
 
 	pcall(function()
@@ -1313,62 +1175,23 @@ do
 		oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
 			local method = getnamecallmethod(); local mStr = tostring(method)
 			if not S.closed and Fns.isSilentActive() then
-				local cam = workspace.CurrentCamera
-				local targetPart, aimPos = S.currentAimPart, S.currentAimPos
-				if not targetPart or not targetPart.Parent then
-					targetPart, aimPos = Fns.getBestTargetInFov(cam, S.aimPart, nil, S.silentAimMaxDist)
-				end
+				local targetPart, aimPos = Fns.getBestTargetInFov(workspace.CurrentCamera, S.aimPart, nil, S.silentAimMaxDist)
 				if targetPart and aimPos then
-					if mStr == "FireServer" or mStr == "InvokeServer" then
+					if (tostring(self) == "HitPart" or mStr:lower():find("hit") or mStr:lower():find("shoot") or mStr:lower():find("fire")) and mStr == "FireServer" then
 						local args = {...}
-						if redirectArgsTowardTarget(args, targetPart, aimPos) then
-							Fns.spawnBulletTracer(Fns.getShotOriginPos(cam), aimPos, C.Green)
-							return oldNamecall(self, unpack(args))
-						end
+						for i, v in ipairs(args) do if typeof(v) == "Instance" and v:IsA("BasePart") then args[i] = targetPart elseif typeof(v) == "Vector3" then args[i] = aimPos end end
+						return oldNamecall(self, unpack(args))
 					elseif self == workspace then
 						local args = {...}
 						if method == "Raycast" and typeof(args[1]) == "Vector3" and typeof(args[2]) == "Vector3" then
-							local delta = aimPos - args[1]
-							if delta.Magnitude > 0.001 then
-								args[2] = delta.Unit * math.max(args[2].Magnitude, 1)
-								Fns.spawnBulletTracer(args[1], aimPos, C.Green)
-								return oldNamecall(self, unpack(args))
-							end
+							local delta = aimPos - args[1]; if delta.Magnitude > 0.001 then args[2] = delta.Unit * math.max(args[2].Magnitude, 1); return oldNamecall(self, unpack(args)) end
 						elseif (method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist") and typeof(args[1]) == "Ray" then
-							local ray = args[1]
-							local delta = aimPos - ray.Origin
-							if delta.Magnitude > 0.001 then
-								args[1] = Ray.new(ray.Origin, delta.Unit * math.max(ray.Direction.Magnitude, 1))
-								Fns.spawnBulletTracer(ray.Origin, aimPos, C.Green)
-								return oldNamecall(self, unpack(args))
-							end
+							local ray = args[1]; local delta = aimPos - ray.Origin; if delta.Magnitude > 0.001 then args[1] = Ray.new(ray.Origin, delta.Unit * math.max(ray.Direction.Magnitude, 1)); return oldNamecall(self, unpack(args)) end
 						end
 					end
 				end
 			end
 			return oldNamecall(self, ...)
-		end)
-
-		local oldIndex
-		oldIndex = hookmetamethod(game, "__index", function(self, idx)
-			if not S.closed and Fns.isSilentActive() then
-				local targetPart, aimPos = S.currentAimPart, S.currentAimPos
-				if targetPart and targetPart.Parent and aimPos and typeof(self) == "Instance" and self:IsA("Mouse") then
-					if idx == "Hit" then
-						return CFrame.lookAt(aimPos, aimPos + ((aimPos - (workspace.CurrentCamera and workspace.CurrentCamera.CFrame.Position or Vector3.zero)).Unit))
-					elseif idx == "Target" then
-						return targetPart
-					elseif idx == "UnitRay" then
-						local cam = workspace.CurrentCamera
-						local origin = cam and cam.CFrame.Position or Vector3.zero
-						local dir = aimPos - origin
-						if dir.Magnitude > 0.001 then
-							return Ray.new(origin, dir.Unit)
-						end
-					end
-				end
-			end
-			return oldIndex(self, idx)
 		end)
 	end)
 end
@@ -1565,19 +1388,15 @@ do
 	makeDropdown(p, "Parte Aim Normal", 588, { "Cabeza", "Pecho", "Pies" }, function(partSel) S.normalAimPart = partSel end)
 	makeSlider(p, "Smooth (0 = Max Preciso)", 640, 0, 100, 20, function(v) S.normalAimSmooth = v end)
 	makeSlider(p, "Distancia Aim Normal", 710, 30, 1000, 250, function(v) S.normalAimMaxDist = v end, " st")
-	makeSec(p, "BALAS, TRACERS Y LINEAS", 780)
+	makeSec(p, "VELOCIDAD DE BALA", 780)
 	makeToggle(p, "Bala Rapida", 810, false, function(v) S.fastBulletEnabled = v end)
 	makeSlider(p, "Intervalo Bala", 858, 30, 250, 45, function(v) S.bulletDelayMs = v end, " ms")
-	makeToggle(p, "Rastros de Bala (Tracers)", 928, true, function(v) S.bulletTracersEnabled = v; if not v then Fns.clearAllTracers() end end)
-	makeToggle(p, "Linea hacia Objetivo", 976, true, function(v) S.aimLineEnabled = v; if not v then aimSnapLine.Visible = false end end)
 end
 
-makeSec(pages["Visuales"], "CÍRCULO FOV Y LINEAS", 8)
+makeSec(pages["Visuales"], "CÍRCULO FOV", 8)
 makeToggle(pages["Visuales"], "Mostrar FOV", 38, false, function(v) S.showFovOn = v; Fns.syncFov() end)
 makeSlider(pages["Visuales"], "Radio FOV (px)", 86, 40, 500, 170, function(v) S.fovVal = v; Fns.syncFov() end)
 makeSlider(pages["Visuales"], "Transparencia FOV", 158, 0, 90, 25, function(v) S.visTransp = v; Fns.syncFov() end)
-makeToggle(pages["Visuales"], "Rastros de Bala (Tracers)", 230, true, function(v) S.bulletTracersEnabled = v; if not v then Fns.clearAllTracers() end end)
-makeToggle(pages["Visuales"], "Linea hacia Objetivo", 278, true, function(v) S.aimLineEnabled = v; if not v then aimSnapLine.Visible = false end end)
 
 -- Pestaña Armas
 do
@@ -1867,16 +1686,6 @@ do
 		end
 		if Fns.isMatchingSilentInput(inp) then S.silentKeyHeld = true; Fns.syncFov() end
 		if Fns.isMatchingNormalAimInput(inp) then S.normalAimKeyHeld = true; Fns.syncFov() end
-		if inp.UserInputType == Enum.UserInputType.MouseButton1 and S.bulletTracersEnabled and not S.listeningSilentKey and not S.listeningNormalKey then
-			local cam = workspace.CurrentCamera
-			local pt, pos = S.currentAimPart, S.currentAimPos
-			if not pt or not pos then
-				pt, pos = Fns.getBestTargetInFov(cam, S.aimPart, nil, S.silentAimMaxDist)
-			end
-			if pt and pos then
-				Fns.spawnBulletTracer(Fns.getShotOriginPos(cam), pos, Fns.isSilentActive() and C.Green or C.Gold)
-			end
-		end
 	end)
 
 	UIS.InputChanged:Connect(function(inp)
@@ -1935,33 +1744,15 @@ do
 		if S.markedPlayer then pcall(Fns.updateTracer) else tracerLine.Visible = false end
 		Fns.syncFov()
 
-		local cam = workspace.CurrentCamera
-		local activeTargetPart, activeTargetPos = nil, nil
-		if cam and not S.specOn then
+		local cam = workspace.CurrentCamera; local activeTargetPart = nil
+		if cam then
 			if Fns.isNormalAimActive() then
 				local targetPart, aimPos, targetChar = Fns.getBestTargetInFov(cam, S.normalAimPart, S.lockedNormalTargetChar, S.normalAimMaxDist)
 				S.lockedNormalTargetChar = targetChar
-				if targetPart and aimPos then
-					activeTargetPart, activeTargetPos = targetPart, aimPos
-					Fns.applyNormalAim(cam, aimPos, step)
-				end
-			else
-				S.lockedNormalTargetChar = nil
-			end
-
-			local silentPart, silentPos = Fns.getBestTargetInFov(cam, S.aimPart, nil, S.silentAimMaxDist)
-			if Fns.isSilentActive() and silentPart and silentPos then
-				activeTargetPart, activeTargetPos = silentPart, silentPos
-			elseif not activeTargetPart and (S.silentEnabled or S.normalAimEnabled or S.showFovOn) then
-				activeTargetPart, activeTargetPos = silentPart, silentPos
-			end
-		end
-
-		S.currentAimPart = activeTargetPart
-		S.currentAimPos = activeTargetPos
-		Fns.updateAimLine(activeTargetPart)
-		if S.autoShootEnabled then
-			Fns.triggerAutoShot(activeTargetPart, activeTargetPos)
+				if targetPart and aimPos then activeTargetPart = targetPart; Fns.applyNormalAim(cam, aimPos, step) end
+			else S.lockedNormalTargetChar = nil end
+			if not activeTargetPart and Fns.isSilentActive() then activeTargetPart = Fns.getBestTargetInFov(cam, S.aimPart, nil, S.silentAimMaxDist) end
+			Fns.triggerAutoShot(activeTargetPart)
 		end
 	end)
 
@@ -1969,3 +1760,6 @@ do
 	Fns.syncFov(); selectTab("Inicio")
 	print("[DOMINO] Hub Completo cargado sin errores!")
 end
+```[cite: 4]
+
+¿Tenés más IDs para ir agregando o querés probar ya este cambio en el hub?

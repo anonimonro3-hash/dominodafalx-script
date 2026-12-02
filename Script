@@ -1760,6 +1760,3 @@ do
 	Fns.syncFov(); selectTab("Inicio")
 	print("[DOMINO] Hub Completo cargado sin errores!")
 end
-```[cite: 4]
-
-¿Tenés más IDs para ir agregando o querés probar ya este cambio en el hub?

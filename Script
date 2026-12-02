@@ -365,11 +365,32 @@ local function getFriendlyToolInfo(tool)
 	return esName, rarity
 end
 
+local function isWeaponAimEligible(tool)
+	if not tool or not tool:IsA("Tool") then return false end
+	local rawName = tostring(tool.Name or ""):lower()
+	local esName = select(1, getFriendlyToolInfo(tool)):lower()
+	if rawName:match("^%d+$") then return true end
+	for _, d in ipairs(tool:GetDescendants()) do
+		local dn = tostring(d.Name or ""):lower()
+		if dn:find("barrel") or dn:find("muzzle") or dn:find("bullet") or dn:find("ammo") or dn:find("fire") or dn:find("gun") or dn:find("weapon") or dn:find("code") or dn:find("id") then
+			return true
+		end
+	end
+	for phrase in pairs(ExactPhraseMap) do
+		if rawName:find(phrase, 1, true) or esName:find(phrase, 1, true) then
+			if not phrase:find("rod") and not phrase:find("fish") and not phrase:find("bait") and not phrase:find("heal") and not phrase:find("bandage") and not phrase:find("medkit") then
+				return true
+			end
+		end
+	end
+	return true
+end
+
 local function createWeaponThumbnail(parent, toolInst, pos, size)
 	local box = Instance.new("Frame")
 	box.Position = pos; box.Size = size; box.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
 	box.BorderSizePixel = 0; box.ZIndex = 21; box.Parent = parent
-	local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 7); c.Parent = box
+	local c = Instance.new("UICner"); c.CornerRadius = UDim.new(0, 7); c.Parent = box
 	local s = Instance.new("UIStroke"); s.Color = C.Red; s.Thickness = 1.2; s.Parent = box
 
 	local hasParts = false
@@ -724,7 +745,18 @@ local function syncSpec()
 	local hd, cam = getHuman(list[specIdx]), workspace.CurrentCamera
 	if hd and cam then cam.CameraType = Enum.CameraType.Custom; cam.CameraSubject = hd.hum; if specLbl then specLbl.Text = "Human: " .. list[specIdx].Name end end
 end
-local function getNearestInFov(cam)
+
+local function getEquippedWeapon()
+	local char = plr.Character
+	if not char then return nil end
+	local tool = char:FindFirstChildOfClass("Tool")
+	if tool and isWeaponAimEligible(tool) then
+		return tool
+	end
+	return nil
+end
+
+local function getBestTargetInFov(cam)
 	local me = getHuman(plr); if not me or not cam then return nil, nil end
 	local ctr = fovFrame.AbsolutePosition + (fovFrame.AbsoluteSize * 0.5)
 	local bestPart, bestDist = nil, fovVal
@@ -737,7 +769,10 @@ local function getNearestInFov(cam)
 					local sp, on = cam:WorldToViewportPoint(pt.Position)
 					if on and sp.Z > 0 then
 						local d = (Vector2.new(sp.X, sp.Y) - ctr).Magnitude
-						if d <= bestDist then bestDist = d; bestPart = pt end
+						if d <= bestDist then
+							bestDist = d
+							bestPart = pt
+						end
 					end
 				end
 			end
@@ -745,15 +780,47 @@ local function getNearestInFov(cam)
 	end
 	return bestPart, bestPart and bestPart.Position or nil
 end
-local function isSilentActive() return not closed and silentEnabled and silentKeyHeld and not specOn end
+
+local function isSilentHeldActive()
+	if closed or not silentEnabled or not silentKeyHeld or specOn then
+		return false
+	end
+	return getEquippedWeapon() ~= nil
+end
+
+local function applyAimAssistFallback(cam, aimPos)
+	if not cam or not aimPos then return end
+	local vp = cam.ViewportSize
+	local screenPt, onScreen = cam:WorldToViewportPoint(aimPos)
+	if not onScreen or screenPt.Z <= 0 then return end
+
+	local ctr = fovFrame.AbsolutePosition + (fovFrame.AbsoluteSize * 0.5)
+	local distFromCenter = (Vector2.new(screenPt.X, screenPt.Y) - ctr).Magnitude
+	if distFromCenter > fovVal then return end
+
+	pcall(function()
+		local currentCF = cam.CFrame
+		local desiredCF = CFrame.lookAt(currentCF.Position, aimPos)
+		local blendedCF = currentCF:Lerp(desiredCF, 0.35)
+		local testScreen = cam:WorldToViewportPoint(aimPos)
+		if (Vector2.new(testScreen.X, testScreen.Y) - ctr).Magnitude <= fovVal then
+			cam.CFrame = blendedCF
+		end
+	end)
+end
+
 local function triggerAutoShot()
-	if not autoShootEnabled or not isSilentActive() then return end
+	if not autoShootEnabled or not isSilentHeldActive() then return end
 	local now = os.clock(); if now - lastShotTick < 0.09 then return end; lastShotTick = now
 	pcall(function()
 		if typeof(mouse1press) == "function" and typeof(mouse1release) == "function" then
 			mouse1press(); task.delay(0.03, function() pcall(mouse1release) end)
-		elseif typeof(mouse1click) == "function" then mouse1click()
-		else local tool = plr.Character and plr.Character:FindFirstChildOfClass("Tool"); if tool and typeof(tool.Activate) == "function" then tool:Activate() end end
+		elseif typeof(mouse1click) == "function" then
+			mouse1click()
+		else
+			local tool = getEquippedWeapon()
+			if tool and typeof(tool.Activate) == "function" then tool:Activate() end
+		end
 	end)
 end
 
@@ -762,20 +829,36 @@ pcall(function()
 	local oldNamecall
 	oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
 		local method = getnamecallmethod()
-		if not closed and isSilentActive() then
+		if not closed and isSilentHeldActive() then
 			local cam = workspace.CurrentCamera
-			local targetPart, aimPos = getNearestInFov(cam)
+			local targetPart, aimPos = getBestTargetInFov(cam)
 			if targetPart and aimPos then
-				if tostring(self) == "HitPart" and tostring(method) == "FireServer" then
-					local args = {...}; args[1] = targetPart; args[2] = aimPos; return oldNamecall(self, unpack(args))
+				local mStr = tostring(method)
+				if (tostring(self) == "HitPart" or mStr:lower():find("hit") or mStr:lower():find("shoot") or mStr:lower():find("fire")) and mStr == "FireServer" then
+					local args = {...}
+					for i, v in ipairs(args) do
+						if typeof(v) == "Instance" and v:IsA("BasePart") then
+							args[i] = targetPart
+						elseif typeof(v) == "Vector3" then
+							args[i] = aimPos
+						end
+					end
+					return oldNamecall(self, unpack(args))
 				elseif self == workspace then
 					local args = {...}
 					if method == "Raycast" and typeof(args[1]) == "Vector3" and typeof(args[2]) == "Vector3" then
 						local delta = aimPos - args[1]
-						if delta.Magnitude > 0.001 then args[2] = delta.Unit * math.max(args[2].Magnitude, 1); return oldNamecall(self, unpack(args)) end
+						if delta.Magnitude > 0.001 then
+							args[2] = delta.Unit * math.max(args[2].Magnitude, 1)
+							return oldNamecall(self, unpack(args))
+						end
 					elseif (method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist") and typeof(args[1]) == "Ray" then
-						local ray = args[1]; local delta = aimPos - ray.Origin
-						if delta.Magnitude > 0.001 then args[1] = Ray.new(ray.Origin, delta.Unit * math.max(ray.Direction.Magnitude, 1)); return oldNamecall(self, unpack(args)) end
+						local ray = args[1]
+						local delta = aimPos - ray.Origin
+						if delta.Magnitude > 0.001 then
+							args[1] = Ray.new(ray.Origin, delta.Unit * math.max(ray.Direction.Magnitude, 1))
+							return oldNamecall(self, unpack(args))
+						end
 					end
 				end
 			end
@@ -817,12 +900,12 @@ tog(p, "Weapon (Mano + Distancia)", 254, false, function(s) weaponTagOn = s; syn
 drop(p, "Color", 300, {"Celeste", "Verde", "Rojo", "Azul", "Morado", "Blanco", "Amarillo"}, function(c) espColName = c; syncJugadorVisuals() end)
 
 p = pages["Combate"]
-sec(p, "SILENT AIM", 8)
+sec(p, "SILENT AIM + AIM FOV", 8)
 tog(p, "Activar Silent Aim", 38, false, function(s) silentEnabled = s; if not s then silentKeyHeld = false end; syncFovCircle() end)
 tog(p, "Auto Disparar", 84, true, function(s) autoShootEnabled = s end)
 local bindRow = Instance.new("Frame"); bindRow.Position = UDim2.new(0, 8, 0, 130); bindRow.Size = UDim2.new(1, -16, 0, 46)
 bindRow.BackgroundColor3 = C.El; bindRow.BackgroundTransparency = 0.25; bindRow.BorderSizePixel = 0; bindRow.Active = false; bindRow.ZIndex = 19; bindRow.Parent = p; round(bindRow, 7)
-lbl(bindRow, "Tecla Silent", UDim2.new(0, 12, 0, 0), UDim2.new(0.42, 0, 1, 0), C.White, 13)
+lbl(bindRow, "Tecla Silent (Sostener)", UDim2.new(0, 12, 0, 0), UDim2.new(0.45, 0, 1, 0), C.White, 13)
 silentKeyBtn = btn(bindRow, formatSilentKey(), UDim2.new(0.48, 0, 0.15, 0), UDim2.new(0.49, 0, 0.7, 0), C.RedD, 0.1)
 silentKeyBtn.MouseButton1Click:Connect(function() listeningSilentKey = true; silentKeyHeld = false; silentKeyBtn.Text = "Toca una tecla/clic..."; silentKeyBtn.BackgroundColor3 = C.Red end)
 drop(p, "Parte objetivo", 184, {"Cabeza", "Pecho", "Pies"}, function(partSel) aimPart = partSel end)
@@ -1079,7 +1162,6 @@ local function fetchPublicServersList(sortMode)
 end
 
 local function pickVariedServer()
-	-- Alterna el orden de consulta para mezclar servidores de distinta poblacion sin quedarse en un solo extremo
 	local sortPick = (math.random(1, 2) == 1) and "Desc" or "Asc"
 	local fetched = fetchPublicServersList(sortPick)
 	local pool = (#fetched > 0) and fetched or cachedPublicServers
@@ -1095,7 +1177,6 @@ local function pickVariedServer()
 		end
 	end
 
-	-- Si ya se probaron todos los servidores validos disponibles, reiniciar historial manteniendo el actual
 	if #freshCandidates == 0 and #fallbackAllValid > 0 then
 		triedServerIds = { [JobId] = true }
 		for _, srv in ipairs(fallbackAllValid) do
@@ -1616,9 +1697,13 @@ RunService.RenderStepped:Connect(function(dt)
 	if espOn or nameTagOn or weaponTagOn or markedPlayer then pcall(syncJugadorVisuals) end
 	if markedPlayer then pcall(updateTracerLine) else tracerLine.Visible = false end
 	if specOn then pcall(syncSpec) end
-	if isSilentActive() then
+	if isSilentHeldActive() then
 		local cam = workspace.CurrentCamera
-		if cam and getNearestInFov(cam) then triggerAutoShot() end
+		local targetPart, aimPos = getBestTargetInFov(cam)
+		if cam and targetPart and aimPos then
+			applyAimAssistFallback(cam, aimPos)
+			triggerAutoShot()
+		end
 	end
 end)
 

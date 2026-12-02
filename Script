@@ -7,6 +7,7 @@ local TeleportService = game:GetService("TeleportService")
 local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local MarketplaceService = game:GetService("MarketplaceService")
+local CoreGui = game:GetService("CoreGui")
 
 local GITHUB_RAW_URL = "https://raw.githubusercontent.com/anonimonro3-hash/dominodafalx-script/refs/heads/main/Script"
 local LOGO_URL = "https://images.cooltext.com/5767515.png"
@@ -21,10 +22,39 @@ end
 
 local PlaceId, JobId = game.PlaceId, game.JobId
 
-local old = pGui:FindFirstChild("DominoDaFalxGui")
-if old then pcall(function() old:Destroy() end) end
-local oldTracer = pGui:FindFirstChild("DominoTracerGui")
-if oldTracer then pcall(function() oldTracer:Destroy() end) end
+local function getUiParent()
+	local ok, res = pcall(function()
+		return CoreGui
+	end)
+	if ok and res then
+		local testOk = pcall(function()
+			local f = Instance.new("Folder")
+			f.Name = "_DominoTest"
+			f.Parent = res
+			f:Destroy()
+		end)
+		if testOk then
+			return res, "CoreGui"
+		end
+	end
+	return pGui, "PlayerGui"
+end
+
+local uiParent, uiParentName = getUiParent()
+print("[DOMINO] Montando UI en:", uiParentName)
+
+local function cleanOldGuis(parentObj)
+	if not parentObj then return end
+	local old = parentObj:FindFirstChild("DominoDaFalxGui")
+	if old then pcall(function() old:Destroy() end) end
+	local oldTracer = parentObj:FindFirstChild("DominoTracerGui")
+	if oldTracer then pcall(function() oldTracer:Destroy() end) end
+end
+
+cleanOldGuis(pGui)
+if uiParent ~= pGui then
+	cleanOldGuis(uiParent)
+end
 
 local S = {
 	espOn = false, nameTagOn = false, weaponTagOn = false, espColName = "Celeste",
@@ -225,7 +255,7 @@ gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-gui.Parent = pGui
+gui.Parent = uiParent
 
 local tracerGui = Instance.new("ScreenGui")
 tracerGui.Name = "DominoTracerGui"
@@ -233,7 +263,7 @@ tracerGui.ResetOnSpawn = false
 tracerGui.IgnoreGuiInset = true
 tracerGui.DisplayOrder = 998
 tracerGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-tracerGui.Parent = pGui
+tracerGui.Parent = uiParent
 
 local tracerLine = Instance.new("Frame")
 tracerLine.Name = "TargetTracerLine"
@@ -865,7 +895,7 @@ end
 -- Movimiento, Visuales, FOV y Emotes
 do
 	Fns.applyMove = function()
-		local me = buildCharData and buildCharData(plr, true) or Fns.getCharInfo(plr)
+		local me = Fns.getCharInfo(plr)
 		if not me then return end
 		if S.spdOn then me.hum.WalkSpeed = S.spdVal end
 		if S.jmpOn then
@@ -1645,7 +1675,7 @@ do
 				if inp.KeyCode == Enum.KeyCode.Escape then S.normalAimKeyType = "None"; S.normalAimKeyCode = nil; S.normalAimKeyHeld = false; S.listeningNormalKey = false; S.normalAimKeyBtn.Text = Fns.formatNormalAimKey(); S.normalAimKeyBtn.BackgroundColor3 = C.RedD; Fns.syncFov(); return end
 				S.normalAimKeyType = "Keyboard"; S.normalAimKeyCode = inp.KeyCode; S.normalAimKeyHeld = false; S.listeningNormalKey = false; S.normalAimKeyBtn.Text = Fns.formatNormalAimKey(); S.normalAimKeyBtn.BackgroundColor3 = C.RedD; return
 			elseif inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.MouseButton2 or inp.UserInputType == Enum.UserInputType.MouseButton3 then
-				S.normalAimKeyType = "Mouse"; S.normalAimKeyCode = inp.UserInputType; S.normalAimKeyHeld = false; S.normalAimKeyBtn.Text = Fns.formatNormalAimKey(); S.normalAimKeyBtn.BackgroundColor3 = C.RedD; return
+				S.normalAimKeyType = "Mouse"; S.normalAimKeyCode = inp.UserInputType; S.normalAimKeyHeld = false; S.listeningNormalKey = false; S.normalAimKeyBtn.Text = Fns.formatNormalAimKey(); S.normalAimKeyBtn.BackgroundColor3 = C.RedD; return
 			end
 		end
 		if Fns.isMatchingSilentInput(inp) then S.silentKeyHeld = true; Fns.syncFov() end

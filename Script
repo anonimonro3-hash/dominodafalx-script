@@ -1,4 +1,4 @@
-print("[DOMINO] Cargando Hub (Bloque 1: Visuales + Jugador)...")
+print("[DOMINO] Cargando Hub (Bloque 1 + Bloque 2: Combate)...")
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -39,6 +39,33 @@ local S = {
 	visTransp = 25,
 	lastVisualSync = 0,
 	VISUAL_SYNC_INTERVAL = 0.08,
+	-- Combate
+	ignoreNpcsEnabled = false,
+	cachedTargets = {},
+	lastTargetsRefresh = 0,
+	TARGETS_REFRESH_INTERVAL = 0.25,
+	silentEnabled = false,
+	autoShootEnabled = false,
+	silentKeyHeld = false,
+	listeningSilentKey = false,
+	silentKeyBtn = nil,
+	silentKeyType = "Keyboard",
+	silentKeyCode = Enum.KeyCode.E,
+	aimPart = "Cabeza",
+	silentAimMaxDist = 350,
+	normalAimEnabled = false,
+	normalAimSmooth = 20,
+	normalAimPart = "Cabeza",
+	normalAimMaxDist = 250,
+	normalAimKeyHeld = false,
+	listeningNormalKey = false,
+	normalAimKeyBtn = nil,
+	normalAimKeyType = "None",
+	normalAimKeyCode = nil,
+	lockedNormalTargetChar = nil,
+	fastBulletEnabled = false,
+	bulletDelayMs = 45,
+	lastShotTick = 0,
 	closed = false
 }
 
@@ -217,7 +244,7 @@ content.Parent = main
 round(content, 10)
 stroke(content, C.RedD, 1)
 
-local tabs = { "Inicio", "Movimiento", "Jugador", "Visuales", "Configuracion" }
+local tabs = { "Inicio", "Movimiento", "Jugador", "Combate", "Visuales", "Configuracion" }
 local pages = {}
 local tabBtns = {}
 
@@ -436,21 +463,78 @@ for name, b in pairs(tabBtns) do
 	b.MouseButton1Click:Connect(function() selectTab(name) end)
 end
 
+-- Núcleo de personajes, movimiento, visuales y FOV
 do
-	local function getCharInfo(p)
-		local c = p and p.Character
-		if not c or not c.Parent then return nil end
+	local function buildCharacterData(modelOrPlr, isPlr)
+		local c = isPlr and (modelOrPlr and modelOrPlr.Character) or modelOrPlr
+		if not c or not c.Parent or not c:IsA("Model") then return nil end
 		local h = c:FindFirstChildOfClass("Humanoid")
 		if not h or h.Health <= 0 then return nil end
 		local r = c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso") or c:FindFirstChild("UpperTorso") or c:FindFirstChild("Head")
 		if not r or not r:IsA("BasePart") then return nil end
 		local hd = c:FindFirstChild("Head")
-		return { char = c, hum = h, root = r, head = (hd and hd:IsA("BasePart")) and hd or r }
+		local torso = c:FindFirstChild("UpperTorso") or c:FindFirstChild("Torso") or r
+		local foot = c:FindFirstChild("LeftFoot") or c:FindFirstChild("RightFoot") or c:FindFirstChild("Left Leg") or c:FindFirstChild("Right Leg")
+		return {
+			char = c,
+			hum = h,
+			root = r,
+			head = (hd and hd:IsA("BasePart")) and hd or r,
+			chest = (torso and torso:IsA("BasePart")) and torso or r,
+			foot = (foot and foot:IsA("BasePart")) and foot or nil,
+			isNpc = not isPlr
+		}
 	end
-	Fns.getCharInfo = getCharInfo
+
+	Fns.getCharInfo = function(p) return buildCharacterData(p, true) end
+
+	Fns.collectTargets = function(forceRefresh, excludeNpcs)
+		local now = os.clock()
+		if not forceRefresh and (now - S.lastTargetsRefresh) < S.TARGETS_REFRESH_INTERVAL and #S.cachedTargets > 0 then
+			local validList = {}
+			for _, hd in ipairs(S.cachedTargets) do
+				if hd and hd.char and hd.char.Parent and hd.hum and hd.hum.Health > 0 and hd.root and hd.root.Parent then
+					if not (excludeNpcs and hd.isNpc) then table.insert(validList, hd) end
+				end
+			end
+			if #validList > 0 then return validList end
+		end
+		local list, seenChars, myChar = {}, {}, plr.Character
+		if myChar then seenChars[myChar] = true end
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= plr then
+				local hd = buildCharacterData(p, true)
+				if hd and not seenChars[hd.char] then seenChars[hd.char] = true; table.insert(list, hd) end
+			end
+		end
+		for _, desc in ipairs(workspace:GetDescendants()) do
+			if desc:IsA("Humanoid") and desc.Health > 0 then
+				local mdl = desc.Parent
+				if mdl and mdl:IsA("Model") and not seenChars[mdl] and mdl ~= myChar then
+					local npcData = buildCharacterData(mdl, false)
+					if npcData then seenChars[mdl] = true; table.insert(list, npcData) end
+				end
+			end
+		end
+		S.cachedTargets = list
+		S.lastTargetsRefresh = now
+		if excludeNpcs then
+			local filtered = {}
+			for _, hd in ipairs(list) do if not hd.isNpc then table.insert(filtered, hd) end end
+			return filtered
+		end
+		return list
+	end
+
+	Fns.getAimPart = function(hd, partName)
+		if not hd or not hd.root or not hd.root.Parent then return nil end
+		if partName == "Cabeza" then return (hd.head and hd.head.Parent) and hd.head or hd.root end
+		if partName == "Pies" then return (hd.foot and hd.foot.Parent) and hd.foot or hd.root end
+		return (hd.chest and hd.chest.Parent) and hd.chest or hd.root
+	end
 
 	Fns.applyMove = function()
-		local me = getCharInfo(plr)
+		local me = buildCharacterData(plr, true)
 		if not me then return end
 		if S.spdOn then me.hum.WalkSpeed = S.spdVal end
 		if S.jmpOn then
@@ -468,10 +552,10 @@ do
 
 	Fns.syncVisuals = function()
 		local baseCol = COLORS[S.espColName] or COLORS.Celeste
-		local myInfo = getCharInfo(plr)
+		local myInfo = buildCharacterData(plr, true)
 		for _, p in ipairs(Players:GetPlayers()) do
 			if p ~= plr then
-				local info = getCharInfo(p)
+				local info = buildCharacterData(p, true)
 				local isMarked = (S.markedPlayer == p)
 				local col = isMarked and C.Gold or baseCol
 
@@ -579,8 +663,8 @@ do
 			tracerLine.Visible = false
 			return
 		end
-		local myInfo = getCharInfo(plr)
-		local targetInfo = getCharInfo(S.markedPlayer)
+		local myInfo = buildCharacterData(plr, true)
+		local targetInfo = buildCharacterData(S.markedPlayer, true)
 		local cam = workspace.CurrentCamera
 		if not myInfo or not targetInfo or not cam then
 			tracerLine.Visible = false
@@ -609,7 +693,7 @@ do
 	end
 
 	local function resetCam()
-		local info = getCharInfo(plr)
+		local info = buildCharacterData(plr, true)
 		local cam = workspace.CurrentCamera
 		if cam then
 			cam.CameraType = Enum.CameraType.Custom
@@ -625,7 +709,7 @@ do
 		end
 		local list = {}
 		for _, p in ipairs(Players:GetPlayers()) do
-			if p ~= plr and getCharInfo(p) then table.insert(list, p) end
+			if p ~= plr and buildCharacterData(p, true) then table.insert(list, p) end
 		end
 		if #list == 0 then
 			resetCam()
@@ -634,7 +718,7 @@ do
 		end
 		if S.specIdx > #list then S.specIdx = 1 end
 		local target = list[S.specIdx]
-		local info = getCharInfo(target)
+		local info = buildCharacterData(target, true)
 		local cam = workspace.CurrentCamera
 		if info and cam then
 			cam.CameraType = Enum.CameraType.Custom
@@ -651,36 +735,195 @@ do
 		local d = math.clamp(S.fovVal * 2, 40, 1400)
 		fovFrame.Size = UDim2.fromOffset(d, d)
 		fovStroke.Transparency = math.clamp(S.visTransp / 100, 0, 0.9)
-		fovFrame.Visible = S.showFovOn
+		local keyActive = (not S.closed) and (S.silentKeyHeld or (S.normalAimEnabled and S.normalAimKeyType ~= "None" and S.normalAimKeyHeld))
+		fovStroke.Color = keyActive and C.Green or C.Red
+		fovFrame.Visible = S.showFovOn or S.silentEnabled or S.normalAimEnabled or keyActive
 	end
 
 	Fns.destroyHub = function()
 		if S.closed then return end
 		S.closed = true
-		S.espOn = false
-		S.nameTagOn = false
-		S.weaponTagOn = false
-		S.specOn = false
-		S.showFovOn = false
-		S.markedPlayer = nil
-		fovFrame.Visible = false
-		tracerLine.Visible = false
+		S.espOn = false; S.nameTagOn = false; S.weaponTagOn = false; S.specOn = false
+		S.silentEnabled = false; S.autoShootEnabled = false; S.normalAimEnabled = false; S.fastBulletEnabled = false
+		S.silentKeyHeld = false; S.normalAimKeyHeld = false; S.showFovOn = false; S.markedPlayer = nil
+		fovFrame.Visible = false; tracerLine.Visible = false
 		resetCam()
-		clearMap(S.hls)
-		clearMap(S.nameTags)
-		clearMap(S.weaponTags)
+		clearMap(S.hls); clearMap(S.nameTags); clearMap(S.weaponTags)
 		if tracerGui and tracerGui.Parent then pcall(function() tracerGui:Destroy() end) end
 		if gui and gui.Parent then pcall(function() gui:Destroy() end) end
 	end
 end
 
-makeLabel(pages["Inicio"], "DOMINODAFALX HUB • BLOQUE 1 ACTIVO", 8, C.RedBright, 14)
+-- Módulo de Combate (Silent Aim + Aim Normal + Auto Disparar + Bala Rápida)
+do
+	local function formatBoundKey(keyType, keyCode)
+		if not keyType or keyType == "None" or not keyCode then return "Siempre (Sin tecla)" end
+		if keyType == "Mouse" then
+			if keyCode == Enum.UserInputType.MouseButton1 then return "Clic Izquierdo" end
+			if keyCode == Enum.UserInputType.MouseButton2 then return "Clic Derecho" end
+			if keyCode == Enum.UserInputType.MouseButton3 then return "Clic Central" end
+		end
+		return tostring(keyCode.Name)
+	end
+
+	Fns.formatSilentKey = function() return formatBoundKey(S.silentKeyType, S.silentKeyCode) end
+	Fns.formatNormalAimKey = function() return formatBoundKey(S.normalAimKeyType, S.normalAimKeyCode) end
+
+	local function isMatchingBoundInput(inp, keyType, keyCode)
+		if not inp or not keyType or keyType == "None" or not keyCode then return false end
+		if keyType == "Mouse" then return inp.UserInputType == keyCode end
+		return inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == keyCode
+	end
+
+	Fns.isMatchingSilentInput = function(inp) return isMatchingBoundInput(inp, S.silentKeyType, S.silentKeyCode) end
+	Fns.isMatchingNormalAimInput = function(inp) return isMatchingBoundInput(inp, S.normalAimKeyType, S.normalAimKeyCode) end
+
+	Fns.isNormalAimActive = function()
+		return (not S.closed) and S.normalAimEnabled
+			and (S.normalAimKeyType == "None" or not S.normalAimKeyCode or S.normalAimKeyHeld)
+			and (not S.specOn)
+	end
+
+	Fns.isSilentActive = function()
+		return (not S.closed) and S.silentEnabled and S.silentKeyHeld and (not S.specOn)
+	end
+
+	Fns.getBestTargetInFov = function(cam, partMode, stickyChar, maxDistStuds)
+		local me = Fns.getCharInfo(plr)
+		if not me or not me.root or not me.root.Parent or not cam then return nil, nil, nil end
+		local originPos = me.root.Position
+		local distLimit = tonumber(maxDistStuds) or 999999
+		local ctr = fovFrame.AbsolutePosition + (fovFrame.AbsoluteSize * 0.5)
+		local bestPart, bestDist, bestChar = nil, S.fovVal, nil
+		local targets = Fns.collectTargets(false, S.ignoreNpcsEnabled)
+
+		if stickyChar and stickyChar.Parent then
+			for _, hd in ipairs(targets) do
+				if hd.char == stickyChar and hd.root and hd.root.Parent and (hd.root.Position - originPos).Magnitude <= distLimit then
+					local pt = Fns.getAimPart(hd, partMode)
+					if pt and pt.Parent then
+						local sp, on = cam:WorldToViewportPoint(pt.Position)
+						if on and sp.Z > 0 and (Vector2.new(sp.X, sp.Y) - ctr).Magnitude <= S.fovVal * 1.28 then
+							return pt, pt.Position, hd.char
+						end
+					end
+					break
+				end
+			end
+		end
+
+		for _, hd in ipairs(targets) do
+			if hd.root and hd.root.Parent and (hd.root.Position - originPos).Magnitude <= distLimit then
+				local pt = Fns.getAimPart(hd, partMode)
+				if pt and pt.Parent then
+					local sp, on = cam:WorldToViewportPoint(pt.Position)
+					if on and sp.Z > 0 then
+						local dPx = (Vector2.new(sp.X, sp.Y) - ctr).Magnitude
+						if dPx <= S.fovVal and dPx < bestDist then
+							bestDist = dPx
+							bestPart = pt
+							bestChar = hd.char
+						end
+					end
+				end
+			end
+		end
+		return bestPart, bestPart and bestPart.Position or nil, bestChar
+	end
+
+	Fns.applyNormalAim = function(cam, aimPos, step)
+		if not cam or not aimPos or not Fns.isNormalAimActive() then return end
+		pcall(function()
+			local camPos = cam.CFrame.Position
+			if (aimPos - camPos).Magnitude < 0.05 then return end
+			local targetCF = CFrame.lookAt(camPos, aimPos)
+			if S.normalAimSmooth <= 0 then
+				cam.CFrame = targetCF
+			else
+				local rate = math.clamp(45 - (S.normalAimSmooth * 0.36), 6, 45)
+				local alpha = math.clamp(1 - math.exp(-rate * math.max(step or 0.016, 0.001)), 0.04, 0.92)
+				cam.CFrame = cam.CFrame:Lerp(targetCF, alpha)
+			end
+		end)
+	end
+
+	Fns.triggerAutoShot = function(precomputedPart)
+		if S.closed or S.specOn then return end
+		local silentFiring = Fns.isSilentActive() and (S.autoShootEnabled or S.fastBulletEnabled)
+		local normalFiring = Fns.isNormalAimActive() and S.fastBulletEnabled
+		if not silentFiring and not normalFiring then return end
+		local targetPart = precomputedPart
+		if not targetPart then
+			local cam = workspace.CurrentCamera
+			if not cam then return end
+			targetPart = Fns.getBestTargetInFov(cam, Fns.isSilentActive() and S.aimPart or S.normalAimPart, nil, Fns.isSilentActive() and S.silentAimMaxDist or S.normalAimMaxDist)
+		end
+		if not targetPart or not targetPart.Parent then return end
+		local intervalSec = S.fastBulletEnabled and math.max(0.03, S.bulletDelayMs / 1000) or 0.1
+		local now = os.clock()
+		if now - S.lastShotTick < intervalSec then return end
+		S.lastShotTick = now
+		pcall(function()
+			if typeof(mouse1press) == "function" and typeof(mouse1release) == "function" then
+				mouse1press()
+				task.delay(math.min(0.015, intervalSec * 0.35), function() pcall(mouse1release) end)
+			elseif typeof(mouse1click) == "function" then
+				mouse1click()
+			else
+				local tool = plr.Character and plr.Character:FindFirstChildOfClass("Tool")
+				if tool and typeof(tool.Activate) == "function" then tool:Activate() end
+			end
+		end)
+	end
+
+	pcall(function()
+		if typeof(hookmetamethod) ~= "function" then return end
+		local oldNamecall
+		oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+			local method = getnamecallmethod()
+			local mStr = tostring(method)
+			if not S.closed and Fns.isSilentActive() then
+				local targetPart, aimPos = Fns.getBestTargetInFov(workspace.CurrentCamera, S.aimPart, nil, S.silentAimMaxDist)
+				if targetPart and aimPos then
+					if (tostring(self) == "HitPart" or mStr:lower():find("hit") or mStr:lower():find("shoot") or mStr:lower():find("fire")) and mStr == "FireServer" then
+						local args = {...}
+						for i, v in ipairs(args) do
+							if typeof(v) == "Instance" and v:IsA("BasePart") then args[i] = targetPart
+							elseif typeof(v) == "Vector3" then args[i] = aimPos end
+						end
+						return oldNamecall(self, unpack(args))
+					elseif self == workspace then
+						local args = {...}
+						if method == "Raycast" and typeof(args[1]) == "Vector3" and typeof(args[2]) == "Vector3" then
+							local delta = aimPos - args[1]
+							if delta.Magnitude > 0.001 then
+								args[2] = delta.Unit * math.max(args[2].Magnitude, 1)
+								return oldNamecall(self, unpack(args))
+							end
+						elseif (method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist") and typeof(args[1]) == "Ray" then
+							local ray = args[1]
+							local delta = aimPos - ray.Origin
+							if delta.Magnitude > 0.001 then
+								args[1] = Ray.new(ray.Origin, delta.Unit * math.max(ray.Direction.Magnitude, 1))
+								return oldNamecall(self, unpack(args))
+							end
+						end
+					end
+				end
+			end
+			return oldNamecall(self, ...)
+		end)
+	end)
+end
+
+-- Contenido de pestañas
+makeLabel(pages["Inicio"], "DOMINODAFALX HUB • BLOQUE 1 + 2 ACTIVO", 8, C.RedBright, 14)
 makeLabel(pages["Inicio"], "Jugador: @" .. plr.Name .. " | PlaceId: " .. tostring(game.PlaceId), 34, C.White, 12)
-makeLabel(pages["Inicio"], "Listo para sumar el Bloque 2 (Combate) cuando confirmes.", 60, C.Green, 12)
+makeLabel(pages["Inicio"], "Combate, Visuales, Jugador y Movimiento listos.", 60, C.Green, 12)
 
 makeLabel(pages["Movimiento"], "VELOCIDAD Y SALTO", 8, C.RedBright, 13)
 makeToggle(pages["Movimiento"], "Activar velocidad", 38, false, function(v) S.spdOn = v; Fns.applyMove() end)
-makeSlider(pages["Movimiento"], "Velocidad", 86, 16, 600, 120, function(v) S.spdVal = v; Fns.applyMove() end)
+makeSlider(pages["Movimiento"], "Velocidad", 86, 16, 1200, 120, function(v) S.spdVal = v; Fns.applyMove() end)
 makeToggle(pages["Movimiento"], "Activar salto", 158, false, function(v) S.jmpOn = v; Fns.applyMove() end)
 makeSlider(pages["Movimiento"], "Potencia de salto", 206, 25, 220, 75, function(v) S.jmpVal = v; Fns.applyMove() end)
 
@@ -700,22 +943,97 @@ round(nextSpecBtn, 7)
 S.specLbl = makeLabel(pages["Jugador"], "Espectando: OFF", 90, C.Gray, 12)
 S.specLbl.Position = UDim2.new(0, 178, 0, 90)
 S.specLbl.Size = UDim2.new(1, -186, 0, 24)
-nextSpecBtn.MouseButton1Click:Connect(function()
-	S.specIdx = S.specIdx + 1
-	if S.specOn then Fns.syncSpec() end
-end)
+nextSpecBtn.MouseButton1Click:Connect(function() S.specIdx = S.specIdx + 1; if S.specOn then Fns.syncSpec() end end)
 
 makeToggle(pages["Jugador"], "ESP Contorno", 128, false, function(v) S.espOn = v; Fns.syncVisuals() end)
 makeToggle(pages["Jugador"], "Mostrar nombres", 176, false, function(v) S.nameTagOn = v; Fns.syncVisuals() end)
 makeToggle(pages["Jugador"], "Arma y distancia", 224, false, function(v) S.weaponTagOn = v; Fns.syncVisuals() end)
-makeDropdown(pages["Jugador"], "Color ESP", 272, { "Celeste", "Verde", "Rojo", "Azul", "Morado", "Blanco", "Amarillo" }, function(col)
-	S.espColName = col
-	Fns.syncVisuals()
-end)
+makeDropdown(pages["Jugador"], "Color ESP", 272, { "Celeste", "Verde", "Rojo", "Azul", "Morado", "Blanco", "Amarillo" }, function(col) S.espColName = col; Fns.syncVisuals() end)
+
+do
+	local p = pages["Combate"]
+	makeLabel(p, "FILTRO DE OBJETIVOS (HUMAN / NPC)", 8, C.RedBright, 13)
+	makeToggle(p, "Ignorar NPCs / Bots", 38, false, function(v) S.ignoreNpcsEnabled = v; S.lockedNormalTargetChar = nil end)
+
+	makeLabel(p, "SILENT AIM (HUMAN + NPC)", 88, C.RedBright, 13)
+	makeToggle(p, "Activar Silent Aim", 118, false, function(v) S.silentEnabled = v; Fns.syncFov() end)
+	makeToggle(p, "Auto Disparar (Silent)", 166, false, function(v) S.autoShootEnabled = v end)
+
+	local bindRow = Instance.new("Frame")
+	bindRow.Size = UDim2.new(1, -16, 0, 44)
+	bindRow.Position = UDim2.new(0, 8, 0, 214)
+	bindRow.BackgroundColor3 = C.El
+	bindRow.BorderSizePixel = 0
+	bindRow.ZIndex = 18
+	bindRow.Parent = p
+	round(bindRow, 8)
+	makeLabel(bindRow, "Tecla Sostener (FOV Verde)", 0, C.White, 12).Size = UDim2.new(0.46, 0, 1, 0)
+
+	S.silentKeyBtn = Instance.new("TextButton")
+	S.silentKeyBtn.Size = UDim2.new(0.49, 0, 0.68, 0)
+	S.silentKeyBtn.Position = UDim2.new(0.48, 0, 0.16, 0)
+	S.silentKeyBtn.BackgroundColor3 = C.RedD
+	S.silentKeyBtn.Text = Fns.formatSilentKey()
+	S.silentKeyBtn.TextColor3 = C.White
+	S.silentKeyBtn.Font = Enum.Font.GothamBold
+	S.silentKeyBtn.TextSize = 11
+	S.silentKeyBtn.ZIndex = 20
+	S.silentKeyBtn.Parent = bindRow
+	round(S.silentKeyBtn, 7)
+	S.silentKeyBtn.MouseButton1Click:Connect(function()
+		S.listeningSilentKey = true; S.listeningNormalKey = false; S.silentKeyHeld = false
+		Fns.syncFov()
+		S.silentKeyBtn.Text = "Toca tecla/clic..."
+		S.silentKeyBtn.BackgroundColor3 = C.Red
+	end)
+
+	makeDropdown(p, "Parte Silent", 266, { "Cabeza", "Pecho", "Pies" }, function(partSel) S.aimPart = partSel end)
+	makeSlider(p, "FOV (px)", 318, 30, 500, 170, function(v) S.fovVal = v; Fns.syncFov() end)
+	makeSlider(p, "Distancia Silent", 388, 30, 1000, 350, function(v) S.silentAimMaxDist = v end, " st")
+
+	makeLabel(p, "AIM NORMAL (HUMAN + NPC)", 458, C.RedBright, 13)
+	makeToggle(p, "Activar Aim Normal", 488, false, function(v) S.normalAimEnabled = v; if not v then S.lockedNormalTargetChar = nil end; Fns.syncFov() end)
+
+	local normalBindRow = Instance.new("Frame")
+	normalBindRow.Size = UDim2.new(1, -16, 0, 44)
+	normalBindRow.Position = UDim2.new(0, 8, 0, 536)
+	normalBindRow.BackgroundColor3 = C.El
+	normalBindRow.BorderSizePixel = 0
+	normalBindRow.ZIndex = 18
+	normalBindRow.Parent = p
+	round(normalBindRow, 8)
+	makeLabel(normalBindRow, "Tecla Aim Normal (Esc = Sin tecla)", 0, C.White, 12).Size = UDim2.new(0.46, 0, 1, 0)
+
+	S.normalAimKeyBtn = Instance.new("TextButton")
+	S.normalAimKeyBtn.Size = UDim2.new(0.49, 0, 0.68, 0)
+	S.normalAimKeyBtn.Position = UDim2.new(0.48, 0, 0.16, 0)
+	S.normalAimKeyBtn.BackgroundColor3 = C.RedD
+	S.normalAimKeyBtn.Text = Fns.formatNormalAimKey()
+	S.normalAimKeyBtn.TextColor3 = C.White
+	S.normalAimKeyBtn.Font = Enum.Font.GothamBold
+	S.normalAimKeyBtn.TextSize = 11
+	S.normalAimKeyBtn.ZIndex = 20
+	S.normalAimKeyBtn.Parent = normalBindRow
+	round(S.normalAimKeyBtn, 7)
+	S.normalAimKeyBtn.MouseButton1Click:Connect(function()
+		S.listeningNormalKey = true; S.listeningSilentKey = false; S.normalAimKeyHeld = false
+		Fns.syncFov()
+		S.normalAimKeyBtn.Text = "Toca tecla/clic..."
+		S.normalAimKeyBtn.BackgroundColor3 = C.Red
+	end)
+
+	makeDropdown(p, "Parte Aim Normal", 588, { "Cabeza", "Pecho", "Pies" }, function(partSel) S.normalAimPart = partSel end)
+	makeSlider(p, "Smooth (0 = Max Preciso)", 640, 0, 100, 20, function(v) S.normalAimSmooth = v end)
+	makeSlider(p, "Distancia Aim Normal", 710, 30, 1000, 250, function(v) S.normalAimMaxDist = v end, " st")
+
+	makeLabel(p, "VELOCIDAD DE BALA", 780, C.RedBright, 13)
+	makeToggle(p, "Bala Rapida", 810, false, function(v) S.fastBulletEnabled = v end)
+	makeSlider(p, "Intervalo Bala", 858, 30, 250, 45, function(v) S.bulletDelayMs = v end, " ms")
+end
 
 makeLabel(pages["Visuales"], "CÍRCULO FOV", 8, C.RedBright, 13)
 makeToggle(pages["Visuales"], "Mostrar FOV", 38, false, function(v) S.showFovOn = v; Fns.syncFov() end)
-makeSlider(pages["Visuales"], "Radio FOV (px)", 86, 40, 450, 170, function(v) S.fovVal = v; Fns.syncFov() end)
+makeSlider(pages["Visuales"], "Radio FOV (px)", 86, 40, 500, 170, function(v) S.fovVal = v; Fns.syncFov() end)
 makeSlider(pages["Visuales"], "Transparencia FOV", 158, 0, 90, 25, function(v) S.visTransp = v; Fns.syncFov() end)
 
 makeLabel(pages["Configuracion"], "CONTROL DE INTERFAZ", 8, C.RedBright, 13)
@@ -732,15 +1050,8 @@ closeBtn.Parent = pages["Configuracion"]
 round(closeBtn, 8)
 closeBtn.MouseButton1Click:Connect(Fns.destroyHub)
 
-minBtn.MouseButton1Click:Connect(function()
-	main.Visible = false
-	miniBall.Visible = true
-end)
-
-miniBall.MouseButton1Click:Connect(function()
-	miniBall.Visible = false
-	main.Visible = true
-end)
+minBtn.MouseButton1Click:Connect(function() main.Visible = false; miniBall.Visible = true end)
+miniBall.MouseButton1Click:Connect(function() miniBall.Visible = false; main.Visible = true end)
 
 local dragging = false
 local dragStart = Vector2.zero
@@ -748,37 +1059,60 @@ local startPos = UDim2.new(0.5, 0, 0.5, 0)
 
 top.InputBegan:Connect(function(inp)
 	if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-		dragging = true
-		dragStart = inp.Position
-		startPos = main.Position
+		dragging = true; dragStart = inp.Position; startPos = main.Position
 	end
+end)
+
+UIS.InputBegan:Connect(function(inp)
+	if S.closed then return end
+	if S.listeningSilentKey then
+		if inp.UserInputType == Enum.UserInputType.Keyboard then
+			if inp.KeyCode == Enum.KeyCode.Escape then
+				S.listeningSilentKey = false; S.silentKeyBtn.Text = Fns.formatSilentKey(); S.silentKeyBtn.BackgroundColor3 = C.RedD; return
+			end
+			S.silentKeyType = "Keyboard"; S.silentKeyCode = inp.KeyCode; S.listeningSilentKey = false
+			S.silentKeyBtn.Text = Fns.formatSilentKey(); S.silentKeyBtn.BackgroundColor3 = C.RedD; return
+		elseif inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.MouseButton2 or inp.UserInputType.MouseButton3 then
+			S.silentKeyType = "Mouse"; S.silentKeyCode = inp.UserInputType; S.listeningSilentKey = false
+			S.silentKeyBtn.Text = Fns.formatSilentKey(); S.silentKeyBtn.BackgroundColor3 = C.RedD; return
+		end
+	end
+	if S.listeningNormalKey then
+		if inp.UserInputType == Enum.UserInputType.Keyboard then
+			if inp.KeyCode == Enum.KeyCode.Escape then
+				S.normalAimKeyType = "None"; S.normalAimKeyCode = nil; S.normalAimKeyHeld = false; S.listeningNormalKey = false
+				S.normalAimKeyBtn.Text = Fns.formatNormalAimKey(); S.normalAimKeyBtn.BackgroundColor3 = C.RedD; Fns.syncFov(); return
+			end
+			S.normalAimKeyType = "Keyboard"; S.normalAimKeyCode = inp.KeyCode; S.normalAimKeyHeld = false; S.listeningNormalKey = false
+			S.normalAimKeyBtn.Text = Fns.formatNormalAimKey(); S.normalAimKeyBtn.BackgroundColor3 = C.RedD; return
+		elseif inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.MouseButton2 or inp.UserInputType == Enum.UserInputType.MouseButton3 then
+			S.normalAimKeyType = "Mouse"; S.normalAimKeyCode = inp.UserInputType; S.normalAimKeyHeld = false; S.listeningNormalKey = false
+			S.normalAimKeyBtn.Text = Fns.formatNormalAimKey(); S.normalAimKeyBtn.BackgroundColor3 = C.RedD; return
+		end
+	end
+	if Fns.isMatchingSilentInput(inp) then S.silentKeyHeld = true; Fns.syncFov() end
+	if Fns.isMatchingNormalAimInput(inp) then S.normalAimKeyHeld = true; Fns.syncFov() end
 end)
 
 UIS.InputChanged:Connect(function(inp)
 	if inp.UserInputType == Enum.UserInputType.MouseMovement then
-		if dragSlider then
-			dragSlider(inp.Position.X)
+		if dragSlider then dragSlider(inp.Position.X)
 		elseif dragging then
 			local delta = inp.Position - dragStart
-			main.Position = UDim2.new(
-				startPos.X.Scale,
-				startPos.X.Offset + delta.X,
-				startPos.Y.Scale,
-				startPos.Y.Offset + delta.Y
-			)
+			main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
 		end
 	end
 end)
 
 UIS.InputEnded:Connect(function(inp)
-	if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-		dragging = false
-		dragSlider = nil
-	end
+	if Fns.isMatchingSilentInput(inp) then S.silentKeyHeld = false; Fns.syncFov() end
+	if Fns.isMatchingNormalAimInput(inp) then S.normalAimKeyHeld = false; Fns.syncFov() end
+	if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false; dragSlider = nil end
 end)
 
-RunService.RenderStepped:Connect(function()
+RunService.RenderStepped:Connect(function(dt)
 	if S.closed or not gui or not gui.Parent then return end
+	local step = math.min(dt, 0.05)
 	local now = os.clock()
 	if S.spdOn or S.jmpOn then pcall(Fns.applyMove) end
 	if (now - S.lastVisualSync) >= S.VISUAL_SYNC_INTERVAL then
@@ -788,7 +1122,26 @@ RunService.RenderStepped:Connect(function()
 	end
 	if S.markedPlayer then pcall(Fns.updateTracer) else tracerLine.Visible = false end
 	Fns.syncFov()
+
+	local cam = workspace.CurrentCamera
+	local activeTargetPart = nil
+	if cam then
+		if Fns.isNormalAimActive() then
+			local targetPart, aimPos, targetChar = Fns.getBestTargetInFov(cam, S.normalAimPart, S.lockedNormalTargetChar, S.normalAimMaxDist)
+			S.lockedNormalTargetChar = targetChar
+			if targetPart and aimPos then
+				activeTargetPart = targetPart
+				Fns.applyNormalAim(cam, aimPos, step)
+			end
+		else
+			S.lockedNormalTargetChar = nil
+		end
+		if not activeTargetPart and Fns.isSilentActive() then
+			activeTargetPart = Fns.getBestTargetInFov(cam, S.aimPart, nil, S.silentAimMaxDist)
+		end
+		Fns.triggerAutoShot(activeTargetPart)
+	end
 end)
 
 selectTab("Inicio")
-print("[DOMINO] Bloque 1 cargado correctamente.")
+print("[DOMINO] Bloque 1 + 2 cargado correctamente.")

@@ -1,4 +1,4 @@
--- DominoDaFalx | Compacto (Busqueda Global + Auto-Queue + Pestaña Inventario Separada)
+-- DominoDaFalx | Compacto (Busqueda Global + Auto-Queue + Inventario Desplegable por Jugador)
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -20,6 +20,7 @@ local oldTracer = pGui:FindFirstChild("DominoTracerGui")
 if oldTracer then pcall(function() oldTracer:Destroy() end) end
 
 local MAX_LINE_DISTANCE = 400
+local isHoppingServer = false
 
 local function queueScriptOnNextServer()
 	local qot = (typeof(queue_on_teleport) == "function" and queue_on_teleport)
@@ -35,7 +36,7 @@ local function queueScriptOnNextServer()
 		codeToRun = string.format([[
 			task.spawn(function()
 				if not game:IsLoaded() then game.Loaded:Wait() end
-				task.wait(1.5)
+				task.wait(2)
 				local ok, src = pcall(function() return game:HttpGet(%q) end)
 				if ok and type(src) == "string" and #src > 0 then
 					local fn = loadstring(src)
@@ -43,17 +44,19 @@ local function queueScriptOnNextServer()
 				end
 			end)
 		]], GITHUB_RAW_URL)
-	else
+	elseif shared and type(shared.DominoDaFalxSource) == "string" and #shared.DominoDaFalxSource > 0 then
 		codeToRun = [[
 			task.spawn(function()
 				if not game:IsLoaded() then game.Loaded:Wait() end
-				task.wait(1.5)
+				task.wait(2)
 				if shared and type(shared.DominoDaFalxSource) == "string" and #shared.DominoDaFalxSource > 0 then
 					local fn = loadstring(shared.DominoDaFalxSource)
 					if fn then pcall(fn) end
 				end
 			end)
 		]]
+	else
+		return false
 	end
 
 	return pcall(qot, codeToRun) == true
@@ -495,6 +498,7 @@ local showFovOn, visTransp, rainOn, closed = false, 30, true, false
 local selectedRarity, selectedWeaponName, detectedWeaponsList, weaponFilterIndex = "Todas", "Todas", {"Todas"}, 1
 local globalRankIdx, globalWeaponIdx, globalWeaponsList = 1, 1, {"Todas"}
 local cachedPublicServers = {}
+local expandedInventoryPlayers = {}
 local scanWeaponsFn, scanInventoryFn, scanGlobalFn, loadServersFn, hopToOtherServerFn, refreshOptionsMenuFn = nil, nil, nil, nil, nil, nil
 local activeMenuPlayer = nil
 
@@ -928,7 +932,7 @@ local function collectOwnArticulosSlots()
 			if rawItemName then
 				local countText = ""
 				for _, lblInst in ipairs(slot:GetDescendants()) do
-					if lblInst:IsA("TextLabel") and lblInst.Name == "ItemCount" then
+					if lblInst:IsA("TextLabel") and lblInst:IsA("TextLabel") and lblInst.Name == "ItemCount" then
 						local cTxt = tostring(lblInst.Text or "")
 						if cTxt ~= "" then
 							countText = " (" .. cTxt .. ")"
@@ -950,6 +954,31 @@ local function collectOwnArticulosSlots()
 		end
 	end
 	return results
+end
+
+local function collectPlayerInventoryEntries(targetPlr)
+	local entries = {}
+	if targetPlr == plr then
+		for _, artEntry in ipairs(collectOwnArticulosSlots()) do
+			table.insert(entries, {
+				label = string.format("[%s] %s — Articulos", artEntry.rarity, artEntry.toolName),
+				rarity = artEntry.rarity,
+			})
+		end
+	end
+
+	local foundTools = {}
+	collectTools(targetPlr.Character, foundTools)
+	collectTools(targetPlr:FindFirstChild("Backpack"), foundTools)
+	for _, toolInst in ipairs(foundTools) do
+		local esName, rar = getFriendlyToolInfo(toolInst)
+		local locTag = (toolInst.Parent == targetPlr.Character) and "Mano" or "Mochila"
+		table.insert(entries, {
+			label = string.format("[%s] %s — %s", rar, esName, locTag),
+			rarity = rar,
+		})
+	end
+	return entries
 end
 
 local function fetchPublicServersList(sortMode)
@@ -975,23 +1004,41 @@ local function fetchPublicServersList(sortMode)
 end
 
 local function executeServerHop(statusLbl, buttonObj)
+	if isHoppingServer then return end
+	isHoppingServer = true
+
+	local prevText = (buttonObj and buttonObj.Text) or "BUSCAR EN OTRO SERVER"
 	if buttonObj then buttonObj.Text = "BUSCANDO..." end
-	setStatusText(statusLbl, "Buscando otro server disponible...", C.Gray)
+	setStatusText(statusLbl, "Preparando salto de servidor...", C.Gray)
+
+	task.delay(5, function()
+		isHoppingServer = false
+		if buttonObj and buttonObj.Parent then
+			buttonObj.Text = prevText
+		end
+	end)
+
 	task.spawn(function()
+		local queued = queueScriptOnNextServer()
+		local queueNote = queued and " (Auto-ejecucion lista)" or " (Sin URL/shared)"
 		local list = fetchPublicServersList("Desc")
 		if #list == 0 then list = cachedPublicServers end
-		local queued = queueScriptOnNextServer()
-		local queueNote = queued and " (Auto-ejecucion activa)" or ""
+
+		local tpOk = false
 		if #list > 0 then
-			local chosen = list[math.random(1, #list)]
-			setStatusText(statusLbl, string.format("Saltando a server (%d/%d)%s...", chosen.playing, chosen.maxPlayers, queueNote), C.Green)
-			pcall(function() TeleportService:TeleportToPlaceInstance(PlaceId, chosen.id, plr) end)
-		else
-			setStatusText(statusLbl, "Saltando a otro server" .. queueNote .. "...", C.Green)
-			pcall(function() TeleportService:Teleport(PlaceId, plr) end)
+			local chosen = list[math.random(1, math.min(#list, 15))]
+			setStatusText(statusLbl, string.format("Saltando (%d/%d)%s...", chosen.playing, chosen.maxPlayers, queueNote), C.Green)
+			tpOk = pcall(function()
+				TeleportService:TeleportToPlaceInstance(PlaceId, chosen.id, plr)
+			end)
 		end
-		task.wait(2.5)
-		if buttonObj and buttonObj.Parent then buttonObj.Text = "BUSCAR EN OTRO SERVER" end
+
+		if not tpOk then
+			setStatusText(statusLbl, "Saltando a server aleatorio" .. queueNote .. "...", C.Green)
+			pcall(function()
+				TeleportService:Teleport(PlaceId, plr)
+			end)
+		end
 	end)
 end
 
@@ -1068,11 +1115,11 @@ end)
 refreshWeaponsBtn.MouseButton1Click:Connect(function() scanWeaponsFn() end)
 
 p = pages["Inventario"]
-sec(p, "INVENTARIO (SLOTS DE ARTICULOS)", 8)
-lbl(p, "Separado de 'Armas' para no confundir tu inventario con lo que otros tienen en mano.", UDim2.new(0, 8, 0, 34), UDim2.new(1, -16, 0, 20), C.Gray, 11)
+sec(p, "INVENTARIO POR JUGADOR EN EL SERVER", 8)
+lbl(p, "Toca la flecha de cada jugador para desplegar o cerrar sus items visibles.", UDim2.new(0, 8, 0, 34), UDim2.new(1, -16, 0, 20), C.Gray, 11)
 local refreshInvBtn = btn(p, "ACTUALIZAR INVENTARIO", UDim2.new(0, 8, 0, 60), UDim2.new(1, -16, 0, 30), C.RedD, 0.1)
 refreshInvBtn.TextSize = 11
-local invStatusLbl = lbl(p, "Esperando lectura de inventario...", UDim2.new(0, 8, 0, 96), UDim2.new(1, -16, 0, 20), C.Gray, 12)
+local invStatusLbl = lbl(p, "Esperando lectura de jugadores...", UDim2.new(0, 8, 0, 96), UDim2.new(1, -16, 0, 20), C.Gray, 12)
 
 local invListFrame = Instance.new("ScrollingFrame"); invListFrame.Position = UDim2.new(0, 8, 0, 122); invListFrame.Size = UDim2.new(1, -16, 0, 262)
 invListFrame.BackgroundColor3 = C.El; invListFrame.BackgroundTransparency = 0.35; invListFrame.BorderSizePixel = 0; invListFrame.ScrollBarThickness = 4
@@ -1085,28 +1132,66 @@ scanInventoryFn = function()
 	for _, child in ipairs(invListFrame:GetChildren()) do
 		if child:IsA("Frame") then pcall(function() child:Destroy() end) end
 	end
-	local items = collectOwnArticulosSlots()
-	if #items == 0 then
-		setStatusText(invStatusLbl, "No se detectaron slots con nombre en Articulos.", C.Gray)
+
+	local serverPlayers = Players:GetPlayers()
+	if #serverPlayers == 0 then
+		setStatusText(invStatusLbl, "No hay jugadores en el servidor.", C.Red)
 		return
 	end
-	setStatusText(invStatusLbl, string.format("Items en Inventario: %d", #items), C.Green)
-	for idx, entry in ipairs(items) do
-		local row = Instance.new("Frame")
-		row.Size = UDim2.new(1, 0, 0, 44)
-		row.BackgroundColor3 = C.Panel
-		row.BackgroundTransparency = 0.2
-		row.BorderSizePixel = 0
-		row.LayoutOrder = idx
-		row.ZIndex = 20
-		row.Parent = invListFrame
-		round(row, 6)
 
-		local labelText = string.format("[%s] %s", entry.rarity, entry.toolName)
-		if entry.rawName and entry.rawName:lower() ~= entry.cleanName:lower() then
-			labelText = labelText .. "  (" .. entry.rawName .. ")"
+	setStatusText(invStatusLbl, string.format("Jugadores en el server: %d", #serverPlayers), C.Green)
+
+	for idx, targetPlr in ipairs(serverPlayers) do
+		local uid = tostring(targetPlr.UserId)
+		local isExpanded = expandedInventoryPlayers[uid] == true
+		local items = collectPlayerInventoryEntries(targetPlr)
+
+		local itemRowHeight = 24
+		local headerHeight = 36
+		local extraHeight = isExpanded and (math.max(#items, 1) * itemRowHeight + 10) or 0
+
+		local card = Instance.new("Frame")
+		card.Size = UDim2.new(1, 0, 0, headerHeight + extraHeight)
+		card.BackgroundColor3 = C.Panel
+		card.BackgroundTransparency = 0.2
+		card.BorderSizePixel = 0
+		card.LayoutOrder = idx
+		card.ZIndex = 20
+		card.Parent = invListFrame
+		round(card, 6)
+
+		local arrowBtn = btn(card, isExpanded and "▾" or "▸", UDim2.new(0, 6, 0, 5), UDim2.new(0, 28, 0, 26), C.RedD, 0.1)
+		arrowBtn.TextSize = 14
+
+		local titleStr = string.format("%s (%d items)", targetPlr.Name, #items)
+		if targetPlr == plr then
+			titleStr = titleStr .. " [Tu]"
 		end
-		lbl(row, labelText, UDim2.new(0, 12, 0, 0), UDim2.new(1, -24, 1, 0), RARITY_COLORS[entry.rarity] or C.White, 12)
+		local nameCol = (targetPlr == plr) and C.Gold or C.White
+		lbl(card, titleStr, UDim2.new(0, 42, 0, 0), UDim2.new(1, -50, 0, headerHeight), nameCol, 12)
+
+		if isExpanded then
+			if #items == 0 then
+				lbl(card, "  • Sin items visibles en mano/mochila", UDim2.new(0, 18, 0, headerHeight), UDim2.new(1, -26, 0, itemRowHeight), C.Gray, 11)
+			else
+				for itemIdx, entry in ipairs(items) do
+					local yPos = headerHeight + ((itemIdx - 1) * itemRowHeight)
+					lbl(
+						card,
+						"  • " .. entry.label,
+						UDim2.new(0, 18, 0, yPos),
+						UDim2.new(1, -26, 0, itemRowHeight),
+						RARITY_COLORS[entry.rarity] or C.White,
+						11
+					)
+				end
+			end
+		end
+
+		arrowBtn.MouseButton1Click:Connect(function()
+			expandedInventoryPlayers[uid] = not (expandedInventoryPlayers[uid] == true)
+			scanInventoryFn()
+		end)
 	end
 end
 
@@ -1414,5 +1499,6 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 end)
 
+queueScriptOnNextServer()
 syncFovCircle(); setTab("Inicio")
 print("[DominoDaFalx] Cargado sin errores")

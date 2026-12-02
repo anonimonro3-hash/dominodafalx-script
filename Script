@@ -1,4 +1,4 @@
--- DominoDaFalx | Compacto (Busqueda Global + Auto-Queue + Inventario Desplegable por Jugador)
+-- DominoDaFalx | Compacto (Busqueda Global + Auto-Queue Re-armable + Inventario Desplegable por Jugador)
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -6,9 +6,7 @@ local TeleportService = game:GetService("TeleportService")
 local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
--- Pon aqui tu enlace RAW de GitHub cuando lo subas, por ejemplo:
--- local GITHUB_RAW_URL = "https://raw.githubusercontent.com/usuario/repo/main/script.lua"
-local GITHUB_RAW_URL = ""
+local GITHUB_RAW_URL = "https://raw.githubusercontent.com/anonimonro3-hash/dominodafalx-script/refs/heads/main/Script"
 
 local plr = Players.LocalPlayer
 local pGui = plr:WaitForChild("PlayerGui")
@@ -21,45 +19,104 @@ if oldTracer then pcall(function() oldTracer:Destroy() end) end
 
 local MAX_LINE_DISTANCE = 400
 local isHoppingServer = false
+local triedServerIds = { [JobId] = true }
+local lastHopStatusLbl = nil
+local lastHopBtnObj = nil
+local lastHopPrevText = "BUSCAR EN OTRO SERVER"
+local lastAttemptedServerId = nil
 
-local function queueScriptOnNextServer()
+local C = {
+	Bg = Color3.fromRGB(8, 8, 11), Side = Color3.fromRGB(12, 12, 16), Panel = Color3.fromRGB(17, 17, 21),
+	El = Color3.fromRGB(27, 27, 32), Red = Color3.fromRGB(235, 35, 45), RedD = Color3.fromRGB(130, 22, 30),
+	Gold = Color3.fromRGB(255, 215, 0), GoldD = Color3.fromRGB(145, 115, 10),
+	White = Color3.fromRGB(240, 240, 240), Gray = Color3.fromRGB(155, 160, 165), Green = Color3.fromRGB(0, 220, 100),
+	M1 = Color3.fromRGB(90, 255, 145), M2 = Color3.fromRGB(0, 175, 75)
+}
+local COLORS = {
+	Celeste = Color3.fromRGB(0, 195, 255), Verde = Color3.fromRGB(0, 220, 100), Rojo = Color3.fromRGB(245, 45, 55),
+	Azul = Color3.fromRGB(60, 130, 255), Morado = Color3.fromRGB(175, 75, 255), Blanco = Color3.fromRGB(245, 245, 245),
+	Amarillo = Color3.fromRGB(255, 215, 40)
+}
+local RARITY_COLORS = {
+	OMEGA = Color3.fromRGB(255, 85, 255), Legendaria = Color3.fromRGB(255, 215, 0),
+	Epica = Color3.fromRGB(100, 200, 255), Comun = Color3.fromRGB(210, 215, 225)
+}
+
+local function setStatusText(lblTarget, text, col)
+	if lblTarget and lblTarget.Parent then
+		lblTarget.Text = text
+		lblTarget.TextColor3 = col or C.White
+	end
+end
+
+local function resetHopButtonState()
+	isHoppingServer = false
+	if lastHopBtnObj and lastHopBtnObj.Parent then
+		lastHopBtnObj.Text = lastHopPrevText
+	end
+end
+
+local function queueScriptOnNextServer(forceRearm)
 	local qot = (typeof(queue_on_teleport) == "function" and queue_on_teleport)
 		or (syn and typeof(syn.queue_on_teleport) == "function" and syn.queue_on_teleport)
 		or (typeof(queueonteleport) == "function" and queueonteleport)
 
 	if not qot then
+		warn("[DominoDaFalx] queue_on_teleport no disponible en este ejecutor")
 		return false
 	end
 
-	local codeToRun = nil
-	if type(GITHUB_RAW_URL) == "string" and GITHUB_RAW_URL:match("^https?://") then
-		codeToRun = string.format([[
-			task.spawn(function()
-				if not game:IsLoaded() then game.Loaded:Wait() end
-				task.wait(2)
-				local ok, src = pcall(function() return game:HttpGet(%q) end)
-				if ok and type(src) == "string" and #src > 0 then
-					local fn = loadstring(src)
-					if fn then pcall(fn) end
-				end
+	local env = (typeof(getgenv) == "function" and getgenv()) or _G
+	if type(GITHUB_RAW_URL) ~= "string" or not GITHUB_RAW_URL:match("^https?://") then
+		warn("[DominoDaFalx] GITHUB_RAW_URL vacia o invalida")
+		return false
+	end
+
+	env.DominoDaFalxRawUrl = GITHUB_RAW_URL
+
+	if env._DominoQueuedForNextHop and not forceRearm then
+		return true
+	end
+
+	local codeToRun = string.format([[
+		task.spawn(function()
+			local g = (typeof(getgenv) == "function" and getgenv()) or _G
+			g._DominoQueuedForNextHop = nil
+			if not game:IsLoaded() then game.Loaded:Wait() end
+			task.wait(2.5)
+			local url = g.DominoDaFalxRawUrl or %q
+			local ok, src = pcall(function()
+				return game:HttpGet(url, true)
 			end)
-		]], GITHUB_RAW_URL)
-	elseif shared and type(shared.DominoDaFalxSource) == "string" and #shared.DominoDaFalxSource > 0 then
-		codeToRun = [[
-			task.spawn(function()
-				if not game:IsLoaded() then game.Loaded:Wait() end
-				task.wait(2)
-				if shared and type(shared.DominoDaFalxSource) == "string" and #shared.DominoDaFalxSource > 0 then
-					local fn = loadstring(shared.DominoDaFalxSource)
-					if fn then pcall(fn) end
+			if not ok or type(src) ~= "string" or #src == 0 then
+				ok, src = pcall(function()
+					return game:HttpGet(url)
+				end)
+			end
+			if ok and type(src) == "string" and #src > 0 then
+				local fn, loadErr = loadstring(src)
+				if fn then
+					local runOk, runErr = pcall(fn)
+					if not runOk then
+						warn("[DominoDaFalx] Error al ejecutar script en nuevo server:", runErr)
+					end
+				else
+					warn("[DominoDaFalx] Error al compilar script:", loadErr)
 				end
-			end)
-		]]
+			else
+				warn("[DominoDaFalx] No se pudo descargar el script desde RAW:", src)
+			end
+		end)
+	]], GITHUB_RAW_URL)
+
+	local ok = pcall(qot, codeToRun)
+	if ok then
+		env._DominoQueuedForNextHop = true
+		print("[DominoDaFalx] Auto-ejecucion encolada para el proximo server")
 	else
-		return false
+		warn("[DominoDaFalx] Fallo al llamar a queue_on_teleport")
 	end
-
-	return pcall(qot, codeToRun) == true
+	return ok == true
 end
 
 local function getHuman(p)
@@ -86,23 +143,6 @@ local function getAimPartInstance(hd, partName)
 	if partName == "Pies" then return (hd.foot and hd.foot.Parent) and hd.foot or hd.root end
 	return (hd.chest and hd.chest.Parent) and hd.chest or hd.root
 end
-
-local C = {
-	Bg = Color3.fromRGB(8, 8, 11), Side = Color3.fromRGB(12, 12, 16), Panel = Color3.fromRGB(17, 17, 21),
-	El = Color3.fromRGB(27, 27, 32), Red = Color3.fromRGB(235, 35, 45), RedD = Color3.fromRGB(130, 22, 30),
-	Gold = Color3.fromRGB(255, 215, 0), GoldD = Color3.fromRGB(145, 115, 10),
-	White = Color3.fromRGB(240, 240, 240), Gray = Color3.fromRGB(155, 160, 165), Green = Color3.fromRGB(0, 220, 100),
-	M1 = Color3.fromRGB(90, 255, 145), M2 = Color3.fromRGB(0, 175, 75)
-}
-local COLORS = {
-	Celeste = Color3.fromRGB(0, 195, 255), Verde = Color3.fromRGB(0, 220, 100), Rojo = Color3.fromRGB(245, 45, 55),
-	Azul = Color3.fromRGB(60, 130, 255), Morado = Color3.fromRGB(175, 75, 255), Blanco = Color3.fromRGB(245, 245, 245),
-	Amarillo = Color3.fromRGB(255, 215, 40)
-}
-local RARITY_COLORS = {
-	OMEGA = Color3.fromRGB(255, 85, 255), Legendaria = Color3.fromRGB(255, 215, 0),
-	Epica = Color3.fromRGB(100, 200, 255), Comun = Color3.fromRGB(210, 215, 225)
-}
 
 local GLOBAL_RANKS = {"Todo", "OMEGA", "Legendaria", "Epica"}
 
@@ -502,6 +542,19 @@ local expandedInventoryPlayers = {}
 local scanWeaponsFn, scanInventoryFn, scanGlobalFn, loadServersFn, hopToOtherServerFn, refreshOptionsMenuFn = nil, nil, nil, nil, nil, nil
 local activeMenuPlayer = nil
 
+pcall(function()
+	TeleportService.TeleportInitFailed:Connect(function(player, teleportResult, errorMessage)
+		if player and player ~= plr then return end
+		if lastAttemptedServerId then
+			triedServerIds[lastAttemptedServerId] = true
+			lastAttemptedServerId = nil
+		end
+		resetHopButtonState()
+		local reason = (errorMessage and errorMessage ~= "") and tostring(errorMessage) or tostring(teleportResult)
+		setStatusText(lastHopStatusLbl, "No entro a ese server (" .. reason .. "). Toca de nuevo para otro.", C.Red)
+	end)
+end)
+
 local tracerGui = Instance.new("ScreenGui")
 tracerGui.Name = "DominoTracerGui"; tracerGui.ResetOnSpawn = false; tracerGui.IgnoreGuiInset = true
 tracerGui.DisplayOrder = 998; tracerGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; tracerGui.Parent = pGui
@@ -815,13 +868,6 @@ refreshOptionsMenuFn = function()
 	popLineBtn.BackgroundColor3 = lineEnabled and C.GoldD or C.El
 end
 
-local function setStatusText(lblTarget, text, col)
-	if lblTarget and lblTarget.Parent then
-		lblTarget.Text = text
-		lblTarget.TextColor3 = col or C.White
-	end
-end
-
 local function toggleMarkPlayer(targetPlr, statusLbl)
 	local hd = getHuman(targetPlr)
 	if markedPlayer == targetPlr then
@@ -932,7 +978,7 @@ local function collectOwnArticulosSlots()
 			if rawItemName then
 				local countText = ""
 				for _, lblInst in ipairs(slot:GetDescendants()) do
-					if lblInst:IsA("TextLabel") and lblInst:IsA("TextLabel") and lblInst.Name == "ItemCount" then
+					if lblInst:IsA("TextLabel") and lblInst.Name == "ItemCount" then
 						local cTxt = tostring(lblInst.Text or "")
 						if cTxt ~= "" then
 							countText = " (" .. cTxt .. ")"
@@ -991,11 +1037,19 @@ local function fetchPublicServersList(sortMode)
 		if body ~= "" then
 			local dOk, parsed = pcall(function() return HttpService:JSONDecode(body) end)
 			if dOk and parsed and parsed.data then
+				local openServers = {}
+				local fallbackOpenServers = {}
 				for _, srv in ipairs(parsed.data) do
-					if srv.playing and srv.maxPlayers and srv.id ~= JobId then
-						table.insert(serversFound, srv)
+					if srv.playing and srv.maxPlayers and srv.id and srv.id ~= JobId and not triedServerIds[srv.id] then
+						if srv.playing < srv.maxPlayers then
+							table.insert(fallbackOpenServers, srv)
+							if srv.playing <= (srv.maxPlayers - 2) then
+								table.insert(openServers, srv)
+							end
+						end
 					end
 				end
+				serversFound = (#openServers > 0) and openServers or fallbackOpenServers
 			end
 		end
 	end)
@@ -1004,40 +1058,66 @@ local function fetchPublicServersList(sortMode)
 end
 
 local function executeServerHop(statusLbl, buttonObj)
-	if isHoppingServer then return end
+	if isHoppingServer then
+		resetHopButtonState()
+	end
 	isHoppingServer = true
 
-	local prevText = (buttonObj and buttonObj.Text) or "BUSCAR EN OTRO SERVER"
+	lastHopStatusLbl = statusLbl
+	lastHopBtnObj = buttonObj
+	lastHopPrevText = (buttonObj and buttonObj.Text and buttonObj.Text ~= "BUSCANDO...") and buttonObj.Text or "BUSCAR EN OTRO SERVER"
 	if buttonObj then buttonObj.Text = "BUSCANDO..." end
-	setStatusText(statusLbl, "Preparando salto de servidor...", C.Gray)
+	setStatusText(statusLbl, "Buscando servidor con cupo libre...", C.Gray)
 
-	task.delay(5, function()
-		isHoppingServer = false
-		if buttonObj and buttonObj.Parent then
-			buttonObj.Text = prevText
+	task.delay(4, function()
+		if isHoppingServer then
+			if lastAttemptedServerId then
+				triedServerIds[lastAttemptedServerId] = true
+				lastAttemptedServerId = nil
+			end
+			resetHopButtonState()
+			setStatusText(lastHopStatusLbl, "No entro a tiempo. Toca de nuevo para probar otro server.", C.Red)
 		end
 	end)
 
 	task.spawn(function()
-		local queued = queueScriptOnNextServer()
-		local queueNote = queued and " (Auto-ejecucion lista)" or " (Sin URL/shared)"
-		local list = fetchPublicServersList("Desc")
-		if #list == 0 then list = cachedPublicServers end
+		local queued = queueScriptOnNextServer(true)
+		local queueNote = queued and " (Auto-ejecucion lista)" or ""
+		local list = fetchPublicServersList("Asc")
+		if #list == 0 then
+			local filteredCache = {}
+			for _, srv in ipairs(cachedPublicServers) do
+				if srv.id and srv.id ~= JobId and not triedServerIds[srv.id] and (not srv.playing or not srv.maxPlayers or srv.playing < srv.maxPlayers) then
+					table.insert(filteredCache, srv)
+				end
+			end
+			list = filteredCache
+		end
 
 		local tpOk = false
 		if #list > 0 then
 			local chosen = list[math.random(1, math.min(#list, 15))]
-			setStatusText(statusLbl, string.format("Saltando (%d/%d)%s...", chosen.playing, chosen.maxPlayers, queueNote), C.Green)
+			lastAttemptedServerId = chosen.id
+			setStatusText(statusLbl, string.format("Entrando (%d/%d libre)%s...", chosen.playing, chosen.maxPlayers, queueNote), C.Green)
 			tpOk = pcall(function()
 				TeleportService:TeleportToPlaceInstance(PlaceId, chosen.id, plr)
 			end)
+			if not tpOk then
+				triedServerIds[chosen.id] = true
+				lastAttemptedServerId = nil
+			end
 		end
 
 		if not tpOk then
-			setStatusText(statusLbl, "Saltando a server aleatorio" .. queueNote .. "...", C.Green)
-			pcall(function()
+			lastAttemptedServerId = nil
+			setStatusText(statusLbl, "Saltando a server con espacio" .. queueNote .. "...", C.Green)
+			local okFallback = pcall(function()
 				TeleportService:Teleport(PlaceId, plr)
 			end)
+			if not okFallback then
+				resetHopButtonState()
+				setStatusText(statusLbl, "Roblox bloqueo el salto. Toca de nuevo para reintentar.", C.Red)
+			end
 		end
 	end)
 end
@@ -1404,7 +1484,7 @@ loadServersFn = function(sortMode)
 				local joinB = btn(row, "UNIRSE", UDim2.new(1, -80, 0.5, -12), UDim2.new(0, 72, 0, 24), C.RedD, 0.1); joinB.TextSize = 11
 				joinB.MouseButton1Click:Connect(function()
 					joinB.Text = "..."
-					queueScriptOnNextServer()
+					queueScriptOnNextServer(true)
 					pcall(function() TeleportService:TeleportToPlaceInstance(PlaceId, srv.id, plr) end)
 				end)
 			end
@@ -1414,7 +1494,7 @@ loadServersFn = function(sortMode)
 			local hopB = btn(errRow, "SALTO RAPIDO", UDim2.new(0, 10, 0, 28), UDim2.new(1, -20, 0, 28), C.RedD, 0.1); hopB.TextSize = 11
 			hopB.MouseButton1Click:Connect(function()
 				hopB.Text = "SALTANDO..."
-				queueScriptOnNextServer()
+				queueScriptOnNextServer(true)
 				pcall(function() TeleportService:Teleport(PlaceId, plr) end)
 			end)
 		end
@@ -1499,6 +1579,11 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 end)
 
-queueScriptOnNextServer()
+task.delay(3, function()
+	if not closed then
+		queueScriptOnNextServer(true)
+	end
+end)
+
 syncFovCircle(); setTab("Inicio")
 print("[DominoDaFalx] Cargado sin errores")

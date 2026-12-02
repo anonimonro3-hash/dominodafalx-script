@@ -441,7 +441,7 @@ local function createWeaponThumbnail(parent, toolInst, pos, size)
 	local box = Instance.new("Frame")
 	box.Position = pos; box.Size = size; box.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
 	box.BorderSizePixel = 0; box.ZIndex = 21; box.Parent = parent
-	local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 7); c.Parent = box
+	local c = Instance.new("UICner"); c.CornerRadius = UDim.new(0, 7); c.Parent = box
 	local s = Instance.new("UIStroke"); s.Color = C.Red; s.Thickness = 1.2; s.Parent = box
 
 	local hasParts = false
@@ -599,7 +599,8 @@ for i, name in ipairs(tabNames) do
 	local pad = Instance.new("UIPadding"); pad.PaddingLeft = UDim.new(0, 12); pad.Parent = b; tabBtns[name] = b
 end
 
-local spdOn, spdVal, jmpOn, jmpVal = false, 65, false, 75
+local spdOn, spdVal, jmpOn, jmpVal = false, 110, false, 75
+local xpPulseOn, xpPulseStatusLbl, lastXpPulseTick = false, nil, 0
 local espOn, nameTagOn, weaponTagOn, espColName = false, false, false, "Celeste"
 local hls, nameTags, weaponTags = {}, {}, {}
 local markedPlayer, lineEnabled = nil, true
@@ -730,6 +731,51 @@ local function applyMove()
 	end
 end
 plr.CharacterAdded:Connect(function() task.wait(0.1); applyMove() end)
+
+local function runXpActivityPulse()
+	if closed or not xpPulseOn then return end
+	local now = os.clock()
+	if (now - lastXpPulseTick) < 0.5 then return end
+	lastXpPulseTick = now
+
+	local triggeredRemotes = 0
+	pcall(function()
+		for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
+			if desc:IsA("RemoteEvent") then
+				local n = tostring(desc.Name or ""):lower()
+				if n:find("xp") or n:find("exp") or n:find("level") or n:find("activity") or n:find("work") or n:find("farm") or n:find("action") then
+					local ok = pcall(function()
+						desc:FireServer(10)
+					end)
+					if not ok then
+						pcall(function() desc:FireServer() end)
+					end
+					triggeredRemotes = triggeredRemotes + 1
+				end
+			end
+		end
+	end)
+
+	local toolUsed = false
+	pcall(function()
+		local char = plr.Character
+		local tool = char and char:FindFirstChildOfClass("Tool")
+		if tool and typeof(tool.Activate) == "function" then
+			tool:Activate()
+			toolUsed = true
+		end
+	end)
+
+	if xpPulseStatusLbl then
+		if triggeredRemotes > 0 then
+			setStatusText(xpPulseStatusLbl, string.format("Pulso 0.5s: %d remoto(s) XP/actividad probados%s", triggeredRemotes, toolUsed and " + Tool" or ""), C.Green)
+		elseif toolUsed then
+			setStatusText(xpPulseStatusLbl, "Pulso 0.5s: Activando tool equipada (si el XP es server-side, no se fuerza).", C.Gold)
+		else
+			setStatusText(xpPulseStatusLbl, "Pulso 0.5s activo: Sin remotos XP abiertos (XP controlada por servidor).", C.Gray)
+		end
+	end
+end
 
 local function isNormalAimHoldSatisfied()
 	if normalAimKeyType == "None" or not normalAimKeyCode then
@@ -1007,6 +1053,7 @@ end
 
 local function closeAll()
 	if closed then return end; closed = true
+	xpPulseOn = false
 	lockedNormalTargetChar = nil
 	normalAimKeyHeld = false
 	listeningNormalKey = false
@@ -1024,21 +1071,33 @@ lbl(p, "Estado: Listo en Solara", UDim2.new(0, 8, 0, 68), UDim2.new(1, -16, 0, 2
 p = pages["Movimiento"]
 sec(p, "MOVIMIENTO HUMAN", 8)
 tog(p, "Velocidad personalizada", 38, false, function(s) spdOn = s; applyMove() end)
-sld(p, "Velocidad", 84, 16, 220, 65, function(v) spdVal = v; applyMove() end)
+sld(p, "Velocidad", 84, 16, 400, 110, function(v) spdVal = v; applyMove() end)
 tog(p, "Salto personalizado", 156, false, function(s) jmpOn = s; applyMove() end)
 sld(p, "Potencia de salto", 202, 25, 220, 75, function(v) jmpVal = v; applyMove() end)
 
 p = pages["Jugador"]
-sec(p, "ESPECTAR HUMAN", 8)
-tog(p, "Espectar human", 38, false, function(s) specOn = s; syncSpec() end)
-local nb = btn(p, "SIGUIENTE HUMAN", UDim2.new(0, 8, 0, 84), UDim2.new(0, 170, 0, 34), C.RedD, 0.1)
+sec(p, "ACTIVIDAD / XP (0.5S)", 8)
+tog(p, "Auto Actividad / XP (0.5s)", 38, false, function(s)
+	xpPulseOn = s
+	if s then
+		lastXpPulseTick = 0
+		setStatusText(xpPulseStatusLbl, "Pulso 0.5s activado (solo funciona si el juego permite el evento/actividad).", C.Green)
+	else
+		setStatusText(xpPulseStatusLbl, "Auto Actividad / XP: OFF", C.Gray)
+	end
+end)
+xpPulseStatusLbl = lbl(p, "Auto Actividad / XP: OFF", UDim2.new(0, 8, 0, 82), UDim2.new(1, -16, 0, 20), C.Gray, 11)
+
+sec(p, "ESPECTAR HUMAN", 112)
+tog(p, "Espectar human", 142, false, function(s) specOn = s; syncSpec() end)
+local nb = btn(p, "SIGUIENTE HUMAN", UDim2.new(0, 8, 0, 188), UDim2.new(0, 170, 0, 34), C.RedD, 0.1)
 nb.MouseButton1Click:Connect(function() specIdx = specIdx + 1; if specOn then syncSpec() end end)
-specLbl = lbl(p, "Espectando: OFF", UDim2.new(0, 188, 0, 90), UDim2.new(1, -196, 0, 22), C.Gray, 12)
-sec(p, "ESP CONTORNO, NOMBRE Y WEAPON", 132)
-tog(p, "ESP Contorno", 162, false, function(s) espOn = s; syncJugadorVisuals() end)
-tog(p, "Mostrar nombre", 208, false, function(s) nameTagOn = s; syncJugadorVisuals() end)
-tog(p, "Weapon (Mano + Distancia)", 254, false, function(s) weaponTagOn = s; syncJugadorVisuals() end)
-drop(p, "Color", 300, {"Celeste", "Verde", "Rojo", "Azul", "Morado", "Blanco", "Amarillo"}, function(c) espColName = c; syncJugadorVisuals() end)
+specLbl = lbl(p, "Espectando: OFF", UDim2.new(0, 188, 0, 194), UDim2.new(1, -196, 0, 22), C.Gray, 12)
+sec(p, "ESP CONTORNO, NOMBRE Y WEAPON", 236)
+tog(p, "ESP Contorno", 266, false, function(s) espOn = s; syncJugadorVisuals() end)
+tog(p, "Mostrar nombre", 312, false, function(s) nameTagOn = s; syncJugadorVisuals() end)
+tog(p, "Weapon (Mano + Distancia)", 358, false, function(s) weaponTagOn = s; syncJugadorVisuals() end)
+drop(p, "Color", 404, {"Celeste", "Verde", "Rojo", "Azul", "Morado", "Blanco", "Amarillo"}, function(c) espColName = c; syncJugadorVisuals() end)
 
 p = pages["Combate"]
 sec(p, "FILTRO DE OBJETIVOS (HUMAN / NPC)", 8)
@@ -1891,7 +1950,7 @@ UIS.InputBegan:Connect(function(inp, gameProcessed)
 			return
 		elseif inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.MouseButton2 or inp.UserInputType == Enum.UserInputType.MouseButton3 then
 			normalAimKeyType = "Mouse"
-			normalAimKeyCode = inp.UserInputType
+			normalAimKeyCode = inp.KeyCode
 			normalAimKeyHeld = false
 			listeningNormalKey = false
 			normalAimKeyBtn.Text = formatNormalAimKey()
@@ -1951,6 +2010,7 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 
 	if spdOn or jmpOn then pcall(applyMove) end
+	if xpPulseOn then pcall(runXpActivityPulse) end
 
 	if (now - lastVisualSync) >= VISUAL_SYNC_INTERVAL then
 		lastVisualSync = now

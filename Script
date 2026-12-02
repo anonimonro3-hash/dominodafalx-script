@@ -511,8 +511,8 @@ local function sld(parent, text, y, minV, maxV, initV, cb, suffix)
 	f.BackgroundColor3 = C.El; f.BackgroundTransparency = 0.25; f.BorderSizePixel = 0; f.Active = false; f.ZIndex = 19; f.Parent = parent; round(f, 7)
 	local val = math.clamp(initV or minV, minV, maxV)
 	local sfx = suffix or ""
-	lbl(f, text, UDim2.new(0, 12, 0, 5), UDim2.new(0.68, 0, 0, 20), C.White, 13)
-	local num = lbl(f, tostring(val) .. sfx, UDim2.new(1, -72, 0, 5), UDim2.new(0, 60, 0, 20), C.Red, 13); num.TextXAlignment = Enum.TextXAlignment.Right
+	lbl(f, text, UDim2.new(0, 12, 0, 5), UDim2.new(0.64, 0, 0, 20), C.White, 13)
+	local num = lbl(f, tostring(val) .. sfx, UDim2.new(1, -92, 0, 5), UDim2.new(0, 80, 0, 20), C.Red, 13); num.TextXAlignment = Enum.TextXAlignment.Right
 	local bar = Instance.new("TextButton"); bar.Text = ""; bar.AutoButtonColor = false; bar.Active = true; bar.Position = UDim2.new(0, 12, 0, 38); bar.Size = UDim2.new(1, -24, 0, 10)
 	bar.BackgroundColor3 = Color3.fromRGB(55, 55, 60); bar.BackgroundTransparency = 0.2; bar.BorderSizePixel = 0; bar.ZIndex = 22; bar.Parent = f; round(bar, 5)
 	local fill = Instance.new("Frame"); fill.Size = UDim2.new((val - minV) / math.max(maxV - minV, 1), 0, 1, 0); fill.BackgroundColor3 = C.Red; fill.BorderSizePixel = 0; fill.Active = false; fill.ZIndex = 23; fill.Parent = bar; round(fill, 5)
@@ -594,6 +594,9 @@ local specOn, specIdx, specLbl = false, 1, nil
 
 local silentEnabled, autoShootEnabled, silentKeyHeld, listeningSilentKey = false, false, false, false
 local normalAimEnabled, normalAimSmooth, normalAimPart = false, 20, "Cabeza"
+local normalAimMaxDist, silentAimMaxDist = 250, 350
+local normalAimKeyHeld, listeningNormalKey, normalAimKeyBtn = false, false, nil
+local normalAimKeyType, normalAimKeyCode = "None", nil
 local fastBulletEnabled, bulletDelayMs = false, 45
 local silentKeyBtn, silentKeyType, silentKeyCode = nil, "Keyboard", Enum.KeyCode.E
 local fovVal, aimPart, lastShotTick = 170, "Cabeza", 0
@@ -671,20 +674,39 @@ local function updateTracerLine()
 	tracerLine.Visible = true
 end
 
-local function formatSilentKey()
-	if silentKeyType == "Mouse" then
-		if silentKeyCode == Enum.UserInputType.MouseButton1 then return "Clic Izquierdo" end
-		if silentKeyCode == Enum.UserInputType.MouseButton2 then return "Clic Derecho" end
-		if silentKeyCode == Enum.UserInputType.MouseButton3 then return "Clic Central" end
-		return tostring(silentKeyCode.Name)
+local function formatBoundKey(keyType, keyCode)
+	if not keyType or keyType == "None" or not keyCode then
+		return "Siempre (Sin tecla)"
 	end
-	return tostring(silentKeyCode.Name)
+	if keyType == "Mouse" then
+		if keyCode == Enum.UserInputType.MouseButton1 then return "Clic Izquierdo" end
+		if keyCode == Enum.UserInputType.MouseButton2 then return "Clic Derecho" end
+		if keyCode == Enum.UserInputType.MouseButton3 then return "Clic Central" end
+		return tostring(keyCode.Name)
+	end
+	return tostring(keyCode.Name)
+end
+
+local function formatSilentKey()
+	return formatBoundKey(silentKeyType, silentKeyCode)
+end
+
+local function formatNormalAimKey()
+	return formatBoundKey(normalAimKeyType, normalAimKeyCode)
+end
+
+local function isMatchingBoundInput(inp, keyType, keyCode)
+	if not inp or not keyType or keyType == "None" or not keyCode then return false end
+	if keyType == "Mouse" then return inp.UserInputType == keyCode end
+	return inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == keyCode
 end
 
 local function isMatchingSilentInput(inp)
-	if not inp then return false end
-	if silentKeyType == "Mouse" then return inp.UserInputType == silentKeyCode end
-	return inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == silentKeyCode
+	return isMatchingBoundInput(inp, silentKeyType, silentKeyCode)
+end
+
+local function isMatchingNormalAimInput(inp)
+	return isMatchingBoundInput(inp, normalAimKeyType, normalAimKeyCode)
 end
 
 local function applyMove()
@@ -696,6 +718,21 @@ local function applyMove()
 end
 plr.CharacterAdded:Connect(function() task.wait(0.1); applyMove() end)
 
+local function isNormalAimHoldSatisfied()
+	if normalAimKeyType == "None" or not normalAimKeyCode then
+		return true
+	end
+	return normalAimKeyHeld
+end
+
+local function isNormalAimActive()
+	return (not closed) and normalAimEnabled and isNormalAimHoldSatisfied() and (not specOn)
+end
+
+local function isSilentActive()
+	return (not closed) and silentEnabled and silentKeyHeld and (not specOn)
+end
+
 local function syncFovCircle()
 	if closed or not gui or not gui.Parent then
 		fovFrame.Visible = false
@@ -705,15 +742,17 @@ local function syncFovCircle()
 	fovFrame.Size = UDim2.fromOffset(d, d)
 	fovStroke.Transparency = math.clamp(visTransp / 100, 0, 0.9)
 
-	local keyActive = (not closed) and silentKeyHeld
+	local keyActive = (not closed) and (silentKeyHeld or (normalAimEnabled and normalAimKeyType ~= "None" and normalAimKeyHeld))
 	fovStroke.Color = keyActive and C.Green or C.Red
 	fovFrame.Visible = showFovOn or silentEnabled or normalAimEnabled or keyActive
 end
 
-local function getBestTargetInFov(cam, partMode, stickyChar)
+local function getBestTargetInFov(cam, partMode, stickyChar, maxDistStuds)
 	local me = getHuman(plr)
-	if not me or not cam then return nil, nil, nil end
+	if not me or not me.root or not me.root.Parent or not cam then return nil, nil, nil end
 
+	local originPos = me.root.Position
+	local distLimit = tonumber(maxDistStuds) or 999999
 	local ctr = fovFrame.AbsolutePosition + (fovFrame.AbsoluteSize * 0.5)
 	local bestPart, bestDist, bestChar = nil, fovVal, nil
 	local targets = collectAllTargets(false)
@@ -721,14 +760,17 @@ local function getBestTargetInFov(cam, partMode, stickyChar)
 	if stickyChar and stickyChar.Parent then
 		local stickyRadius = fovVal * 1.28
 		for _, hd in ipairs(targets) do
-			if hd.char == stickyChar then
-				local pt = getAimPartInstance(hd, partMode)
-				if pt and pt.Parent then
-					local sp, on = cam:WorldToViewportPoint(pt.Position)
-					if on and sp.Z > 0 then
-						local distPx = (Vector2.new(sp.X, sp.Y) - ctr).Magnitude
-						if distPx <= stickyRadius then
-							return pt, pt.Position, hd.char
+			if hd.char == stickyChar and hd.root and hd.root.Parent then
+				local studs = (hd.root.Position - originPos).Magnitude
+				if studs <= distLimit then
+					local pt = getAimPartInstance(hd, partMode)
+					if pt and pt.Parent then
+						local sp, on = cam:WorldToViewportPoint(pt.Position)
+						if on and sp.Z > 0 then
+							local distPx = (Vector2.new(sp.X, sp.Y) - ctr).Magnitude
+							if distPx <= stickyRadius then
+								return pt, pt.Position, hd.char
+							end
 						end
 					end
 				end
@@ -738,16 +780,21 @@ local function getBestTargetInFov(cam, partMode, stickyChar)
 	end
 
 	for _, hd in ipairs(targets) do
-		local pt = getAimPartInstance(hd, partMode)
-		if pt and pt.Parent then
-			local sp, on = cam:WorldToViewportPoint(pt.Position)
-			if on and sp.Z > 0 then
-				local screenVec = Vector2.new(sp.X, sp.Y)
-				local distPx = (screenVec - ctr).Magnitude
-				if distPx <= fovVal and distPx < bestDist then
-					bestDist = distPx
-					bestPart = pt
-					bestChar = hd.char
+		if hd.root and hd.root.Parent then
+			local studs = (hd.root.Position - originPos).Magnitude
+			if studs <= distLimit then
+				local pt = getAimPartInstance(hd, partMode)
+				if pt and pt.Parent then
+					local sp, on = cam:WorldToViewportPoint(pt.Position)
+					if on and sp.Z > 0 then
+						local screenVec = Vector2.new(sp.X, sp.Y)
+						local distPx = (screenVec - ctr).Magnitude
+						if distPx <= fovVal and distPx < bestDist then
+							bestDist = distPx
+							bestPart = pt
+							bestChar = hd.char
+						end
+					end
 				end
 			end
 		end
@@ -756,12 +803,8 @@ local function getBestTargetInFov(cam, partMode, stickyChar)
 	return bestPart, bestPart and bestPart.Position or nil, bestChar
 end
 
-local function isSilentActive()
-	return (not closed) and silentEnabled and silentKeyHeld and (not specOn)
-end
-
 local function applyNormalAim(cam, aimPos, step)
-	if not cam or not aimPos or not normalAimEnabled or specOn then return end
+	if not cam or not aimPos or not isNormalAimActive() then return end
 
 	pcall(function()
 		local camPos = cam.CFrame.Position
@@ -782,7 +825,7 @@ local function triggerAutoShot(precomputedPart)
 	if closed or specOn then return end
 
 	local silentFiring = isSilentActive() and (autoShootEnabled or fastBulletEnabled)
-	local normalFiring = normalAimEnabled and fastBulletEnabled
+	local normalFiring = isNormalAimActive() and fastBulletEnabled
 	if not silentFiring and not normalFiring then return end
 
 	local targetPart = precomputedPart
@@ -790,7 +833,8 @@ local function triggerAutoShot(precomputedPart)
 		local cam = workspace.CurrentCamera
 		if not cam then return end
 		local activePartMode = isSilentActive() and aimPart or normalAimPart
-		targetPart = getBestTargetInFov(cam, activePartMode, nil)
+		local activeMaxDist = isSilentActive() and silentAimMaxDist or normalAimMaxDist
+		targetPart = getBestTargetInFov(cam, activePartMode, nil, activeMaxDist)
 	end
 	if not targetPart or not targetPart.Parent then return end
 
@@ -821,7 +865,7 @@ pcall(function()
 		local mStr = tostring(method)
 		if not closed and isSilentActive() then
 			local cam = workspace.CurrentCamera
-			local targetPart, aimPos = getBestTargetInFov(cam, aimPart, nil)
+			local targetPart, aimPos = getBestTargetInFov(cam, aimPart, nil, silentAimMaxDist)
 			if targetPart and aimPos then
 				if (tostring(self) == "HitPart" or mStr:lower():find("hit") or mStr:lower():find("shoot") or mStr:lower():find("fire")) and mStr == "FireServer" then
 					local args = {...}
@@ -951,6 +995,8 @@ end
 local function closeAll()
 	if closed then return end; closed = true
 	lockedNormalTargetChar = nil
+	normalAimKeyHeld = false
+	listeningNormalKey = false
 	espOn = false; nameTagOn = false; weaponTagOn = false; specOn = false; silentEnabled = false; autoShootEnabled = false; normalAimEnabled = false; fastBulletEnabled = false; silentKeyHeld = false; listeningSilentKey = false; showFovOn = false; rainOn = false; lineEnabled = false; markedPlayer = nil; activeMenuPlayer = nil
 	fovFrame.Visible = false; tracerLine.Visible = false; resetCam(); clearMap(hls); clearMap(nameTags); clearMap(weaponTags)
 	if tracerGui and tracerGui.Parent then pcall(function() tracerGui:Destroy() end) end
@@ -992,6 +1038,7 @@ lbl(bindRow, "Tecla Sostener (FOV Verde)", UDim2.new(0, 12, 0, 0), UDim2.new(0.4
 silentKeyBtn = btn(bindRow, formatSilentKey(), UDim2.new(0.48, 0, 0.15, 0), UDim2.new(0.49, 0, 0.7, 0), C.RedD, 0.1)
 silentKeyBtn.MouseButton1Click:Connect(function()
 	listeningSilentKey = true
+	listeningNormalKey = false
 	silentKeyHeld = false
 	syncFovCircle()
 	silentKeyBtn.Text = "Toca tecla/clic..."
@@ -1000,19 +1047,36 @@ end)
 
 drop(p, "Parte Silent", 184, {"Cabeza", "Pecho", "Pies"}, function(partSel) aimPart = partSel end)
 sld(p, "FOV (px)", 238, 30, 500, 170, function(v) fovVal = v; syncFovCircle() end)
+sld(p, "Distancia Silent", 308, 30, 1000, 350, function(v) silentAimMaxDist = v end, " st")
 
-sec(p, "AIM NORMAL (HUMAN + NPC)", 308)
-tog(p, "Activar Aim Normal", 338, false, function(s)
+sec(p, "AIM NORMAL (HUMAN + NPC)", 380)
+tog(p, "Activar Aim Normal", 410, false, function(s)
 	normalAimEnabled = s
 	if not s then lockedNormalTargetChar = nil end
 	syncFovCircle()
 end)
-drop(p, "Parte Aim Normal", 384, {"Cabeza", "Pecho", "Pies"}, function(partSel) normalAimPart = partSel end)
-sld(p, "Smooth (0 = Max Preciso)", 438, 0, 100, 20, function(v) normalAimSmooth = v end)
 
-sec(p, "VELOCIDAD DE BALA", 508)
-tog(p, "Bala Rapida", 538, false, function(s) fastBulletEnabled = s end)
-sld(p, "Intervalo Bala", 584, 30, 250, 45, function(v) bulletDelayMs = v end, " ms")
+local normalBindRow = Instance.new("Frame"); normalBindRow.Position = UDim2.new(0, 8, 0, 456); normalBindRow.Size = UDim2.new(1, -16, 0, 46)
+normalBindRow.BackgroundColor3 = C.El; normalBindRow.BackgroundTransparency = 0.25; normalBindRow.BorderSizePixel = 0; normalBindRow.Active = false; normalBindRow.ZIndex = 19; normalBindRow.Parent = p; round(normalBindRow, 7)
+lbl(normalBindRow, "Tecla Aim Normal (Esc = Sin tecla)", UDim2.new(0, 12, 0, 0), UDim2.new(0.46, 0, 1, 0), C.White, 12)
+normalAimKeyBtn = btn(normalBindRow, formatNormalAimKey(), UDim2.new(0.48, 0, 0.15, 0), UDim2.new(0.49, 0, 0.7, 0), C.RedD, 0.1)
+normalAimKeyBtn.TextSize = 11
+normalAimKeyBtn.MouseButton1Click:Connect(function()
+	listeningNormalKey = true
+	listeningSilentKey = false
+	normalAimKeyHeld = false
+	syncFovCircle()
+	normalAimKeyBtn.Text = "Toca tecla/clic..."
+	normalAimKeyBtn.BackgroundColor3 = C.Red
+end)
+
+drop(p, "Parte Aim Normal", 510, {"Cabeza", "Pecho", "Pies"}, function(partSel) normalAimPart = partSel end)
+sld(p, "Smooth (0 = Max Preciso)", 564, 0, 100, 20, function(v) normalAimSmooth = v end)
+sld(p, "Distancia Aim Normal", 634, 30, 1000, 250, function(v) normalAimMaxDist = v end, " st")
+
+sec(p, "VELOCIDAD DE BALA", 706)
+tog(p, "Bala Rapida", 736, false, function(s) fastBulletEnabled = s end)
+sld(p, "Intervalo Bala", 782, 30, 250, 45, function(v) bulletDelayMs = v end, " ms")
 
 local optionsPopup = Instance.new("Frame")
 optionsPopup.Name = "WeaponRowOptionsPopup"
@@ -1778,7 +1842,7 @@ UIS.InputBegan:Connect(function(inp, gameProcessed)
 			silentKeyBtn.Text = formatSilentKey()
 			silentKeyBtn.BackgroundColor3 = C.RedD
 			return
-		elseif inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.MouseButton2 or inp.UserInputType.MouseButton3 then
+		elseif inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.MouseButton2 or inp.UserInputType == Enum.UserInputType.MouseButton3 then
 			silentKeyType = "Mouse"
 			silentKeyCode = inp.UserInputType
 			listeningSilentKey = false
@@ -1787,8 +1851,41 @@ UIS.InputBegan:Connect(function(inp, gameProcessed)
 			return
 		end
 	end
+	if listeningNormalKey then
+		if inp.UserInputType == Enum.UserInputType.Keyboard then
+			if inp.KeyCode == Enum.KeyCode.Escape then
+				normalAimKeyType = "None"
+				normalAimKeyCode = nil
+				normalAimKeyHeld = false
+				listeningNormalKey = false
+				normalAimKeyBtn.Text = formatNormalAimKey()
+				normalAimKeyBtn.BackgroundColor3 = C.RedD
+				syncFovCircle()
+				return
+			end
+			normalAimKeyType = "Keyboard"
+			normalAimKeyCode = inp.KeyCode
+			normalAimKeyHeld = false
+			listeningNormalKey = false
+			normalAimKeyBtn.Text = formatNormalAimKey()
+			normalAimKeyBtn.BackgroundColor3 = C.RedD
+			return
+		elseif inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.MouseButton2 or inp.UserInputType == Enum.UserInputType.MouseButton3 then
+			normalAimKeyType = "Mouse"
+			normalAimKeyCode = inp.UserInputType
+			normalAimKeyHeld = false
+			listeningNormalKey = false
+			normalAimKeyBtn.Text = formatNormalAimKey()
+			normalAimKeyBtn.BackgroundColor3 = C.RedD
+			return
+		end
+	end
 	if isMatchingSilentInput(inp) then
 		silentKeyHeld = true
+		syncFovCircle()
+	end
+	if isMatchingNormalAimInput(inp) then
+		normalAimKeyHeld = true
 		syncFovCircle()
 	end
 end)
@@ -1803,6 +1900,10 @@ end)
 UIS.InputEnded:Connect(function(inp)
 	if isMatchingSilentInput(inp) then
 		silentKeyHeld = false
+		syncFovCircle()
+	end
+	if isMatchingNormalAimInput(inp) then
+		normalAimKeyHeld = false
 		syncFovCircle()
 	end
 	if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false; dragSlider = nil end
@@ -1845,8 +1946,8 @@ RunService.RenderStepped:Connect(function(dt)
 	local activeTargetPart = nil
 
 	if cam then
-		if normalAimEnabled and not specOn then
-			local targetPart, aimPos, targetChar = getBestTargetInFov(cam, normalAimPart, lockedNormalTargetChar)
+		if isNormalAimActive() then
+			local targetPart, aimPos, targetChar = getBestTargetInFov(cam, normalAimPart, lockedNormalTargetChar, normalAimMaxDist)
 			lockedNormalTargetChar = targetChar
 			if targetPart and aimPos then
 				activeTargetPart = targetPart
@@ -1857,7 +1958,7 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 
 		if not activeTargetPart and isSilentActive() then
-			local sPart = getBestTargetInFov(cam, aimPart, nil)
+			local sPart = getBestTargetInFov(cam, aimPart, nil, silentAimMaxDist)
 			activeTargetPart = sPart
 		end
 

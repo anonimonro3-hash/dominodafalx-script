@@ -1027,6 +1027,8 @@ local function collectPlayerInventoryEntries(targetPlr)
 	return entries
 end
 
+local EXCLUDED_PLAYER_COUNT = 28
+
 local function isValidOpenServer(srv)
 	return type(srv) == "table"
 		and type(srv.id) == "string"
@@ -1036,6 +1038,7 @@ local function isValidOpenServer(srv)
 		and type(srv.maxPlayers) == "number"
 		and srv.maxPlayers > 0
 		and srv.playing < srv.maxPlayers
+		and srv.playing ~= EXCLUDED_PLAYER_COUNT
 end
 
 local function fetchPublicServersList(sortMode)
@@ -1075,25 +1078,27 @@ local function fetchPublicServersList(sortMode)
 	return serversFound
 end
 
-local function pickVariedHighPopServer()
-	local fetched = fetchPublicServersList("Desc")
+local function pickVariedServer()
+	-- Alterna el orden de consulta para mezclar servidores de distinta poblacion sin quedarse en un solo extremo
+	local sortPick = (math.random(1, 2) == 1) and "Desc" or "Asc"
+	local fetched = fetchPublicServersList(sortPick)
 	local pool = (#fetched > 0) and fetched or cachedPublicServers
 
 	local freshCandidates = {}
-	local fallbackAllOpen = {}
+	local fallbackAllValid = {}
 	for _, srv in ipairs(pool) do
 		if isValidOpenServer(srv) then
-			table.insert(fallbackAllOpen, srv)
+			table.insert(fallbackAllValid, srv)
 			if not triedServerIds[srv.id] then
 				table.insert(freshCandidates, srv)
 			end
 		end
 	end
 
-	-- Si ya se probaron todos los abiertos encontrados, reiniciar historial conservando el server actual
-	if #freshCandidates == 0 and #fallbackAllOpen > 0 then
+	-- Si ya se probaron todos los servidores validos disponibles, reiniciar historial manteniendo el actual
+	if #freshCandidates == 0 and #fallbackAllValid > 0 then
 		triedServerIds = { [JobId] = true }
-		for _, srv in ipairs(fallbackAllOpen) do
+		for _, srv in ipairs(fallbackAllValid) do
 			table.insert(freshCandidates, srv)
 		end
 	end
@@ -1102,15 +1107,7 @@ local function pickVariedHighPopServer()
 		return nil
 	end
 
-	-- Ordenados de mayor a menor poblacion (sin llenos), tomamos entre el top variado para evitar repetir siempre el mismo
-	table.sort(freshCandidates, function(a, b)
-		if a.playing == b.playing then return tostring(a.id) < tostring(b.id) end
-		return a.playing > b.playing
-	end)
-
-	local windowSize = math.min(#freshCandidates, 12)
-	local pickedIndex = math.random(1, windowSize)
-	return freshCandidates[pickedIndex]
+	return freshCandidates[math.random(1, #freshCandidates)]
 end
 
 local function executeServerHop(statusLbl, buttonObj)
@@ -1123,7 +1120,7 @@ local function executeServerHop(statusLbl, buttonObj)
 	lastHopBtnObj = buttonObj
 	lastHopPrevText = (buttonObj and buttonObj.Text and buttonObj.Text ~= "BUSCANDO...") and buttonObj.Text or "BUSCAR EN OTRO SERVER"
 	if buttonObj then buttonObj.Text = "BUSCANDO..." end
-	setStatusText(statusLbl, "Buscando servidores variados (mayor a menor, sin llenos)...", C.Gray)
+	setStatusText(statusLbl, "Buscando servers variados (sin llenos ni de 28)...", C.Gray)
 
 	task.delay(4, function()
 		if isHoppingServer then
@@ -1139,7 +1136,7 @@ local function executeServerHop(statusLbl, buttonObj)
 	task.spawn(function()
 		local queued = queueScriptOnNextServer(true)
 		local queueNote = queued and " (Auto-ejecucion lista)" or ""
-		local chosen = pickVariedHighPopServer()
+		local chosen = pickVariedServer()
 
 		local tpOk = false
 		if chosen then

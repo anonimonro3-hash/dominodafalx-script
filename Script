@@ -29,7 +29,7 @@ local C = {
 	Bg = Color3.fromRGB(8, 8, 11), Side = Color3.fromRGB(12, 12, 16), Panel = Color3.fromRGB(17, 17, 21),
 	El = Color3.fromRGB(27, 27, 32), Red = Color3.fromRGB(235, 35, 45), RedD = Color3.fromRGB(130, 22, 30),
 	Gold = Color3.fromRGB(255, 215, 0), GoldD = Color3.fromRGB(145, 115, 10),
-	White = Color3.fromRGB(240, 240, 240), Gray = Color3.fromRGB(155, 160, 165), Green = Color3.fromRGB(0, 220, 100),
+	White = Color3.fromRGB(240, 240, 240), Gray = Color3.fromRGB(155, 160, 165), Green = Color3.fromRGB(0, 255, 110),
 	M1 = Color3.fromRGB(90, 255, 145), M2 = Color3.fromRGB(0, 175, 75)
 }
 local COLORS = {
@@ -38,7 +38,7 @@ local COLORS = {
 	Amarillo = Color3.fromRGB(255, 215, 40)
 }
 local RARITY_COLORS = {
-	OMEGA = Color3.fromRGB(255, 85, 255), Legendaria = Color3.fromRGB(255, 215, 0),
+	OMEGA = Color3.fromRGB(255, 85, 55), Legendaria = Color3.fromRGB(255, 215, 0),
 	Epica = Color3.fromRGB(100, 200, 255), Comun = Color3.fromRGB(210, 215, 225)
 }
 
@@ -119,9 +119,9 @@ local function queueScriptOnNextServer(forceRearm)
 	return ok == true
 end
 
-local function getHuman(p)
-	local c = p and p.Character
-	if not c or not c.Parent then return nil end
+local function buildCharacterData(modelOrPlr, isPlr)
+	local c = isPlr and (modelOrPlr and modelOrPlr.Character) or modelOrPlr
+	if not c or not c.Parent or not c:IsA("Model") then return nil end
 	local h = c:FindFirstChildOfClass("Humanoid")
 	if not h or h.Health <= 0 then return nil end
 	local r = c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso") or c:FindFirstChild("UpperTorso") or c:FindFirstChild("Head")
@@ -130,11 +130,70 @@ local function getHuman(p)
 	local torso = c:FindFirstChild("UpperTorso") or c:FindFirstChild("Torso") or r
 	local foot = c:FindFirstChild("LeftFoot") or c:FindFirstChild("RightFoot") or c:FindFirstChild("Left Leg") or c:FindFirstChild("Right Leg")
 	return {
-		plr = p, char = c, hum = h, root = r,
+		plr = isPlr and modelOrPlr or nil,
+		char = c,
+		hum = h,
+		root = r,
 		head = (hd and hd:IsA("BasePart")) and hd or r,
 		chest = (torso and torso:IsA("BasePart")) and torso or r,
-		foot = (foot and foot:IsA("BasePart")) and foot or nil
+		foot = (foot and foot:IsA("BasePart")) and foot or nil,
+		isNpc = not isPlr
 	}
+end
+
+local function getHuman(p)
+	return buildCharacterData(p, true)
+end
+
+local cachedTargets = {}
+local lastTargetsRefresh = 0
+local TARGETS_REFRESH_INTERVAL = 0.25
+
+local function collectAllTargets(forceRefresh)
+	local now = os.clock()
+	if not forceRefresh and (now - lastTargetsRefresh) < TARGETS_REFRESH_INTERVAL and #cachedTargets > 0 then
+		local validList = {}
+		for _, hd in ipairs(cachedTargets) do
+			if hd and hd.char and hd.char.Parent and hd.hum and hd.hum.Health > 0 and hd.root and hd.root.Parent then
+				table.insert(validList, hd)
+			end
+		end
+		if #validList > 0 then
+			return validList
+		end
+	end
+
+	local list = {}
+	local seenChars = {}
+	local myChar = plr.Character
+	if myChar then seenChars[myChar] = true end
+
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= plr then
+			local hd = buildCharacterData(p, true)
+			if hd and not seenChars[hd.char] then
+				seenChars[hd.char] = true
+				table.insert(list, hd)
+			end
+		end
+	end
+
+	for _, desc in ipairs(workspace:GetDescendants()) do
+		if desc:IsA("Humanoid") and desc.Health > 0 then
+			local mdl = desc.Parent
+			if mdl and mdl:IsA("Model") and not seenChars[mdl] and mdl ~= myChar then
+				local npcData = buildCharacterData(mdl, false)
+				if npcData then
+					seenChars[mdl] = true
+					table.insert(list, npcData)
+				end
+			end
+		end
+	end
+
+	cachedTargets = list
+	lastTargetsRefresh = now
+	return list
 end
 
 local function getAimPartInstance(hd, partName)
@@ -365,27 +424,6 @@ local function getFriendlyToolInfo(tool)
 	return esName, rarity
 end
 
-local function isWeaponAimEligible(tool)
-	if not tool or not tool:IsA("Tool") then return false end
-	local rawName = tostring(tool.Name or ""):lower()
-	local esName = select(1, getFriendlyToolInfo(tool)):lower()
-	if rawName:match("^%d+$") then return true end
-	for _, d in ipairs(tool:GetDescendants()) do
-		local dn = tostring(d.Name or ""):lower()
-		if dn:find("barrel") or dn:find("muzzle") or dn:find("bullet") or dn:find("ammo") or dn:find("fire") or dn:find("gun") or dn:find("weapon") or dn:find("code") or dn:find("id") then
-			return true
-		end
-	end
-	for phrase in pairs(ExactPhraseMap) do
-		if rawName:find(phrase, 1, true) or esName:find(phrase, 1, true) then
-			if not phrase:find("rod") and not phrase:find("fish") and not phrase:find("bait") and not phrase:find("heal") and not phrase:find("bandage") and not phrase:find("medkit") then
-				return true
-			end
-		end
-	end
-	return true
-end
-
 local function createWeaponThumbnail(parent, toolInst, pos, size)
 	local box = Instance.new("Frame")
 	box.Position = pos; box.Size = size; box.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
@@ -468,18 +506,19 @@ local function tog(parent, text, y, def, cb)
 end
 
 local dragSlider = nil
-local function sld(parent, text, y, minV, maxV, initV, cb)
+local function sld(parent, text, y, minV, maxV, initV, cb, suffix)
 	local f = Instance.new("Frame"); f.Position = UDim2.new(0, 8, 0, y); f.Size = UDim2.new(1, -16, 0, 62)
 	f.BackgroundColor3 = C.El; f.BackgroundTransparency = 0.25; f.BorderSizePixel = 0; f.Active = false; f.ZIndex = 19; f.Parent = parent; round(f, 7)
 	local val = math.clamp(initV or minV, minV, maxV)
-	lbl(f, text, UDim2.new(0, 12, 0, 5), UDim2.new(0.7, 0, 0, 20), C.White, 13)
-	local num = lbl(f, tostring(val), UDim2.new(1, -55, 0, 5), UDim2.new(0, 43, 0, 20), C.Red, 13); num.TextXAlignment = Enum.TextXAlignment.Right
+	local sfx = suffix or ""
+	lbl(f, text, UDim2.new(0, 12, 0, 5), UDim2.new(0.68, 0, 0, 20), C.White, 13)
+	local num = lbl(f, tostring(val) .. sfx, UDim2.new(1, -72, 0, 5), UDim2.new(0, 60, 0, 20), C.Red, 13); num.TextXAlignment = Enum.TextXAlignment.Right
 	local bar = Instance.new("TextButton"); bar.Text = ""; bar.AutoButtonColor = false; bar.Active = true; bar.Position = UDim2.new(0, 12, 0, 38); bar.Size = UDim2.new(1, -24, 0, 10)
 	bar.BackgroundColor3 = Color3.fromRGB(55, 55, 60); bar.BackgroundTransparency = 0.2; bar.BorderSizePixel = 0; bar.ZIndex = 22; bar.Parent = f; round(bar, 5)
 	local fill = Instance.new("Frame"); fill.Size = UDim2.new((val - minV) / math.max(maxV - minV, 1), 0, 1, 0); fill.BackgroundColor3 = C.Red; fill.BorderSizePixel = 0; fill.Active = false; fill.ZIndex = 23; fill.Parent = bar; round(fill, 5)
 	local function setX(ax)
 		local r = math.clamp((ax - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1), 0, 1)
-		val = math.floor(minV + (maxV - minV) * r + 0.5); num.Text = tostring(val); fill.Size = UDim2.new((val - minV) / math.max(maxV - minV, 1), 0, 1, 0)
+		val = math.floor(minV + (maxV - minV) * r + 0.5); num.Text = tostring(val) .. sfx; fill.Size = UDim2.new((val - minV) / math.max(maxV - minV, 1), 0, 1, 0)
 		if cb then pcall(cb, val) end
 	end
 	bar.InputBegan:Connect(function(inp) if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragSlider = setX; setX(inp.Position.X) end end)
@@ -497,7 +536,7 @@ end
 local fovFrame = Instance.new("Frame"); fovFrame.Name = "FovCircle"; fovFrame.AnchorPoint = Vector2.new(0.5, 0.5); fovFrame.Position = UDim2.fromScale(0.5, 0.5)
 fovFrame.Size = UDim2.fromOffset(340, 340); fovFrame.BackgroundTransparency = 1; fovFrame.BorderSizePixel = 0; fovFrame.Active = false; fovFrame.Visible = false; fovFrame.ZIndex = 3; fovFrame.Parent = gui
 round(fovFrame, 999)
-local fovStroke = Instance.new("UIStroke"); fovStroke.Color = C.Red; fovStroke.Thickness = 1.4; fovStroke.Transparency = 0.25; fovStroke.Parent = fovFrame
+local fovStroke = Instance.new("UIStroke"); fovStroke.Color = C.Red; fovStroke.Thickness = 2; fovStroke.Transparency = 0.2; fovStroke.Parent = fovFrame
 
 local openBtn = btn(gui, "D", UDim2.new(0, 15, 0.5, -24), UDim2.new(0, 48, 0, 48), C.Bg, 0.15)
 openBtn.TextSize = 22; openBtn.TextColor3 = C.Red; openBtn.ZIndex = 40; round(openBtn, 24); border(openBtn, C.Red, 2)
@@ -552,11 +591,15 @@ local espOn, nameTagOn, weaponTagOn, espColName = false, false, false, "Celeste"
 local hls, nameTags, weaponTags = {}, {}, {}
 local markedPlayer, lineEnabled = nil, true
 local specOn, specIdx, specLbl = false, 1, nil
-local silentEnabled, autoShootEnabled, silentKeyHeld, listeningSilentKey = false, true, false, false
-local aimSmoothEnabled, aimSmoothVal, bulletSpeedBoost = false, 65, false
+
+local silentEnabled, autoShootEnabled, silentKeyHeld, listeningSilentKey = false, false, false, false
+local normalAimEnabled, normalAimSmooth, normalAimPart = false, 20, "Cabeza"
+local fastBulletEnabled, bulletDelayMs = false, 45
 local silentKeyBtn, silentKeyType, silentKeyCode = nil, "Keyboard", Enum.KeyCode.E
 local fovVal, aimPart, lastShotTick = 170, "Cabeza", 0
 local showFovOn, visTransp, rainOn, closed = false, 30, true, false
+local lockedNormalTargetChar = nil
+
 local selectedRarity, selectedWeaponName, detectedWeaponsList, weaponFilterIndex = "Todas", "Todas", {"Todas"}, 1
 local globalRankIdx, globalWeaponIdx, globalWeaponsList = 1, 1, {"Todas"}
 local cachedPublicServers = {}
@@ -637,11 +680,13 @@ local function formatSilentKey()
 	end
 	return tostring(silentKeyCode.Name)
 end
+
 local function isMatchingSilentInput(inp)
 	if not inp then return false end
 	if silentKeyType == "Mouse" then return inp.UserInputType == silentKeyCode end
 	return inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == silentKeyCode
 end
+
 local function applyMove()
 	local me = getHuman(plr); if not me then return end
 	if spdOn then me.hum.WalkSpeed = spdVal end
@@ -651,57 +696,165 @@ local function applyMove()
 end
 plr.CharacterAdded:Connect(function() task.wait(0.1); applyMove() end)
 
-local function getEquippedWeapon()
-	local char = plr.Character
-	if not char then return nil end
-	local tool = char:FindFirstChildOfClass("Tool")
-	if tool and isWeaponAimEligible(tool) then
-		return tool
+local function syncFovCircle()
+	if closed or not gui or not gui.Parent then
+		fovFrame.Visible = false
+		return
 	end
-	return nil
+	local d = math.clamp(fovVal * 2, 40, 1400)
+	fovFrame.Size = UDim2.fromOffset(d, d)
+	fovStroke.Transparency = math.clamp(visTransp / 100, 0, 0.9)
+
+	local keyActive = (not closed) and silentKeyHeld
+	fovStroke.Color = keyActive and C.Green or C.Red
+	fovFrame.Visible = showFovOn or silentEnabled or normalAimEnabled or keyActive
 end
 
-local function getBestTargetInFov(cam)
-	local me = getHuman(plr); if not me or not cam then return nil, nil end
+local function getBestTargetInFov(cam, partMode, stickyChar)
+	local me = getHuman(plr)
+	if not me or not cam then return nil, nil, nil end
+
 	local ctr = fovFrame.AbsolutePosition + (fovFrame.AbsoluteSize * 0.5)
-	local bestPart, bestDist = nil, fovVal
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= plr then
-			local hd = getHuman(p)
-			if hd then
-				local pt = getAimPartInstance(hd, aimPart)
-				if pt then
+	local bestPart, bestDist, bestChar = nil, fovVal, nil
+	local targets = collectAllTargets(false)
+
+	if stickyChar and stickyChar.Parent then
+		local stickyRadius = fovVal * 1.28
+		for _, hd in ipairs(targets) do
+			if hd.char == stickyChar then
+				local pt = getAimPartInstance(hd, partMode)
+				if pt and pt.Parent then
 					local sp, on = cam:WorldToViewportPoint(pt.Position)
 					if on and sp.Z > 0 then
-						local d = (Vector2.new(sp.X, sp.Y) - ctr).Magnitude
-						if d <= bestDist then
-							bestDist = d
-							bestPart = pt
+						local distPx = (Vector2.new(sp.X, sp.Y) - ctr).Magnitude
+						if distPx <= stickyRadius then
+							return pt, pt.Position, hd.char
+						end
+					end
+				end
+				break
+			end
+		end
+	end
+
+	for _, hd in ipairs(targets) do
+		local pt = getAimPartInstance(hd, partMode)
+		if pt and pt.Parent then
+			local sp, on = cam:WorldToViewportPoint(pt.Position)
+			if on and sp.Z > 0 then
+				local screenVec = Vector2.new(sp.X, sp.Y)
+				local distPx = (screenVec - ctr).Magnitude
+				if distPx <= fovVal and distPx < bestDist then
+					bestDist = distPx
+					bestPart = pt
+					bestChar = hd.char
+				end
+			end
+		end
+	end
+
+	return bestPart, bestPart and bestPart.Position or nil, bestChar
+end
+
+local function isSilentActive()
+	return (not closed) and silentEnabled and silentKeyHeld and (not specOn)
+end
+
+local function applyNormalAim(cam, aimPos, step)
+	if not cam or not aimPos or not normalAimEnabled or specOn then return end
+
+	pcall(function()
+		local camPos = cam.CFrame.Position
+		local lookDir = aimPos - camPos
+		if lookDir.Magnitude < 0.05 then return end
+		local targetCF = CFrame.lookAt(camPos, aimPos)
+		if normalAimSmooth <= 0 then
+			cam.CFrame = targetCF
+		else
+			local speed = math.clamp(45 - (normalAimSmooth * 0.36), 6, 45)
+			local alpha = 1 - math.exp(-speed * math.max(step or 0.016, 0.001))
+			cam.CFrame = cam.CFrame:Lerp(targetCF, math.clamp(alpha, 0.04, 0.92))
+		end
+	end)
+end
+
+local function triggerAutoShot(precomputedPart)
+	if closed or specOn then return end
+
+	local silentFiring = isSilentActive() and (autoShootEnabled or fastBulletEnabled)
+	local normalFiring = normalAimEnabled and fastBulletEnabled
+	if not silentFiring and not normalFiring then return end
+
+	local targetPart = precomputedPart
+	if not targetPart then
+		local cam = workspace.CurrentCamera
+		if not cam then return end
+		local activePartMode = isSilentActive() and aimPart or normalAimPart
+		targetPart = getBestTargetInFov(cam, activePartMode, nil)
+	end
+	if not targetPart or not targetPart.Parent then return end
+
+	local intervalSec = fastBulletEnabled and math.max(0.03, bulletDelayMs / 1000) or 0.1
+	local now = os.clock()
+	if now - lastShotTick < intervalSec then return end
+	lastShotTick = now
+
+	pcall(function()
+		if typeof(mouse1press) == "function" and typeof(mouse1release) == "function" then
+			mouse1press()
+			task.delay(math.min(0.015, intervalSec * 0.35), function() pcall(mouse1release) end)
+		elseif typeof(mouse1click) == "function" then
+			mouse1click()
+		else
+			local char = plr.Character
+			local tool = char and char:FindFirstChildOfClass("Tool")
+			if tool and typeof(tool.Activate) == "function" then tool:Activate() end
+		end
+	end)
+end
+
+pcall(function()
+	if typeof(hookmetamethod) ~= "function" then return end
+	local oldNamecall
+	oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+		local method = getnamecallmethod()
+		local mStr = tostring(method)
+		if not closed and isSilentActive() then
+			local cam = workspace.CurrentCamera
+			local targetPart, aimPos = getBestTargetInFov(cam, aimPart, nil)
+			if targetPart and aimPos then
+				if (tostring(self) == "HitPart" or mStr:lower():find("hit") or mStr:lower():find("shoot") or mStr:lower():find("fire")) and mStr == "FireServer" then
+					local args = {...}
+					for i, v in ipairs(args) do
+						if typeof(v) == "Instance" and v:IsA("BasePart") then
+							args[i] = targetPart
+						elseif typeof(v) == "Vector3" then
+							args[i] = aimPos
+						end
+					end
+					return oldNamecall(self, unpack(args))
+				elseif self == workspace then
+					local args = {...}
+					if method == "Raycast" and typeof(args[1]) == "Vector3" and typeof(args[2]) == "Vector3" then
+						local delta = aimPos - args[1]
+						if delta.Magnitude > 0.001 then
+							args[2] = delta.Unit * math.max(args[2].Magnitude, 1)
+							return oldNamecall(self, unpack(args))
+						end
+					elseif (method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist") and typeof(args[1]) == "Ray" then
+						local ray = args[1]
+						local delta = aimPos - ray.Origin
+						if delta.Magnitude > 0.001 then
+							args[1] = Ray.new(ray.Origin, delta.Unit * math.max(ray.Direction.Magnitude, 1))
+							return oldNamecall(self, unpack(args))
 						end
 					end
 				end
 			end
 		end
-	end
-	return bestPart, bestPart and bestPart.Position or nil
-end
-
-local function isSilentHeldActive()
-	if closed or not silentEnabled or not silentKeyHeld or specOn then
-		return false
-	end
-	return getEquippedWeapon() ~= nil
-end
-
-local function syncFovCircle()
-	if closed or not gui or not gui.Parent then fovFrame.Visible = false; return end
-	local d = math.clamp(fovVal * 2, 40, 1400)
-	fovFrame.Size = UDim2.fromOffset(d, d)
-	fovStroke.Transparency = math.clamp(visTransp / 100, 0, 0.9)
-	local silentActiveNow = isSilentHeldActive()
-	fovStroke.Color = silentActiveNow and C.Green or C.Red
-	fovFrame.Visible = showFovOn or silentEnabled or aimSmoothEnabled or silentActiveNow
-end
+		return oldNamecall(self, ...)
+	end)
+end)
 
 local function clearMap(tbl) for k, inst in pairs(tbl) do if inst and inst.Parent then pcall(function() inst:Destroy() end) end; tbl[k] = nil end end
 
@@ -795,127 +948,10 @@ local function syncSpec()
 	if hd and cam then cam.CameraType = Enum.CameraType.Custom; cam.CameraSubject = hd.hum; if specLbl then specLbl.Text = "Human: " .. list[specIdx].Name end end
 end
 
-local function applySmoothAimStep(cam, aimPos)
-	if not cam or not aimPos or not aimSmoothEnabled or specOn then return end
-	if getEquippedWeapon() == nil then return end
-
-	local screenPt, onScreen = cam:WorldToViewportPoint(aimPos)
-	if not onScreen or screenPt.Z <= 0 then return end
-
-	local ctr = fovFrame.AbsolutePosition + (fovFrame.AbsoluteSize * 0.5)
-	local distFromCenter = (Vector2.new(screenPt.X, screenPt.Y) - ctr).Magnitude
-	if distFromCenter > fovVal then return end
-
-	pcall(function()
-		local currentCF = cam.CFrame
-		local desiredCF = CFrame.lookAt(currentCF.Position, aimPos)
-		local alpha = math.clamp(aimSmoothVal / 100, 0.05, 0.98)
-		local blendedCF = currentCF:Lerp(desiredCF, alpha)
-		local checkScreen = cam:WorldToViewportPoint(aimPos)
-		if (Vector2.new(checkScreen.X, checkScreen.Y) - ctr).Magnitude <= fovVal then
-			cam.CFrame = blendedCF
-		end
-	end)
-end
-
-local function applySilentFallbackStep(cam, aimPos)
-	if not cam or not aimPos or not isSilentHeldActive() then return end
-	local screenPt, onScreen = cam:WorldToViewportPoint(aimPos)
-	if not onScreen or screenPt.Z <= 0 then return end
-
-	local ctr = fovFrame.AbsolutePosition + (fovFrame.AbsoluteSize * 0.5)
-	local distFromCenter = (Vector2.new(screenPt.X, screenPt.Y) - ctr).Magnitude
-	if distFromCenter > fovVal then return end
-
-	pcall(function()
-		local currentCF = cam.CFrame
-		local desiredCF = CFrame.lookAt(currentCF.Position, aimPos)
-		cam.CFrame = currentCF:Lerp(desiredCF, 0.45)
-	end)
-end
-
-local function triggerAutoShot()
-	local activeSilent = isSilentHeldActive()
-	local activeSmoothTarget = false
-	if aimSmoothEnabled and not specOn and getEquippedWeapon() ~= nil then
-		local cam = workspace.CurrentCamera
-		if cam and getBestTargetInFov(cam) then
-			activeSmoothTarget = true
-		end
-	end
-
-	if not activeSilent and not activeSmoothTarget then return end
-	if activeSilent and not autoShootEnabled and not bulletSpeedBoost then return end
-
-	local minInterval = bulletSpeedBoost and 0.035 or 0.09
-	local now = os.clock()
-	if now - lastShotTick < minInterval then return end
-	lastShotTick = now
-
-	pcall(function()
-		if typeof(mouse1press) == "function" and typeof(mouse1release) == "function" then
-			mouse1press()
-			task.delay(bulletSpeedBoost and 0.012 or 0.03, function() pcall(mouse1release) end)
-		elseif typeof(mouse1click) == "function" then
-			mouse1click()
-		else
-			local tool = getEquippedWeapon()
-			if tool and typeof(tool.Activate) == "function" then tool:Activate() end
-		end
-	end)
-end
-
-pcall(function()
-	if typeof(hookmetamethod) ~= "function" then return end
-	local oldNamecall
-	oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-		local method = getnamecallmethod()
-		local mStr = tostring(method)
-		if not closed and isSilentHeldActive() then
-			local cam = workspace.CurrentCamera
-			local targetPart, aimPos = getBestTargetInFov(cam)
-			if targetPart and aimPos then
-				if (tostring(self) == "HitPart" or mStr:lower():find("hit") or mStr:lower():find("shoot") or mStr:lower():find("fire")) and mStr == "FireServer" then
-					local args = {...}
-					for i, v in ipairs(args) do
-						if typeof(v) == "Instance" and v:IsA("BasePart") then
-							args[i] = targetPart
-						elseif typeof(v) == "Vector3" then
-							args[i] = aimPos
-						end
-					end
-					if bulletSpeedBoost then
-						task.defer(function()
-							pcall(oldNamecall, self, unpack(args))
-						end)
-					end
-					return oldNamecall(self, unpack(args))
-				elseif self == workspace then
-					local args = {...}
-					if method == "Raycast" and typeof(args[1]) == "Vector3" and typeof(args[2]) == "Vector3" then
-						local delta = aimPos - args[1]
-						if delta.Magnitude > 0.001 then
-							args[2] = delta.Unit * math.max(args[2].Magnitude, 1)
-							return oldNamecall(self, unpack(args))
-						end
-					elseif (method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist") and typeof(args[1]) == "Ray" then
-						local ray = args[1]
-						local delta = aimPos - ray.Origin
-						if delta.Magnitude > 0.001 then
-							args[1] = Ray.new(ray.Origin, delta.Unit * math.max(ray.Direction.Magnitude, 1))
-							return oldNamecall(self, unpack(args))
-						end
-					end
-				end
-			end
-		end
-		return oldNamecall(self, ...)
-	end)
-end)
-
 local function closeAll()
 	if closed then return end; closed = true
-	espOn = false; nameTagOn = false; weaponTagOn = false; specOn = false; silentEnabled = false; autoShootEnabled = false; aimSmoothEnabled = false; bulletSpeedBoost = false; silentKeyHeld = false; listeningSilentKey = false; showFovOn = false; rainOn = false; lineEnabled = false; markedPlayer = nil; activeMenuPlayer = nil
+	lockedNormalTargetChar = nil
+	espOn = false; nameTagOn = false; weaponTagOn = false; specOn = false; silentEnabled = false; autoShootEnabled = false; normalAimEnabled = false; fastBulletEnabled = false; silentKeyHeld = false; listeningSilentKey = false; showFovOn = false; rainOn = false; lineEnabled = false; markedPlayer = nil; activeMenuPlayer = nil
 	fovFrame.Visible = false; tracerLine.Visible = false; resetCam(); clearMap(hls); clearMap(nameTags); clearMap(weaponTags)
 	if tracerGui and tracerGui.Parent then pcall(function() tracerGui:Destroy() end) end
 	if gui and gui.Parent then pcall(function() gui:Destroy() end) end
@@ -923,7 +959,7 @@ end
 
 local p = pages["Inicio"]
 sec(p, "DOMINODAFALX", 8)
-lbl(p, "Interfaz transparente con lluvia 0/1 y nucleo human.", UDim2.new(0, 8, 0, 36), UDim2.new(1, -16, 0, 22), C.Gray, 12)
+lbl(p, "Interfaz transparente con lluvia 0/1 y nucleo human/NPC.", UDim2.new(0, 8, 0, 36), UDim2.new(1, -16, 0, 22), C.Gray, 12)
 lbl(p, "Estado: Listo en Solara", UDim2.new(0, 8, 0, 68), UDim2.new(1, -16, 0, 22), C.Green, 13)
 
 p = pages["Movimiento"]
@@ -946,21 +982,37 @@ tog(p, "Weapon (Mano + Distancia)", 254, false, function(s) weaponTagOn = s; syn
 drop(p, "Color", 300, {"Celeste", "Verde", "Rojo", "Azul", "Morado", "Blanco", "Amarillo"}, function(c) espColName = c; syncJugadorVisuals() end)
 
 p = pages["Combate"]
-sec(p, "SILENT AIM + AIM FOV", 8)
-tog(p, "Activar Silent Aim", 38, false, function(s) silentEnabled = s; if not s then silentKeyHeld = false end; syncFovCircle() end)
-tog(p, "Auto Disparar", 84, true, function(s) autoShootEnabled = s end)
+sec(p, "SILENT AIM (HUMAN + NPC)", 8)
+tog(p, "Activar Silent Aim", 38, false, function(s) silentEnabled = s; syncFovCircle() end)
+tog(p, "Auto Disparar (Silent)", 84, false, function(s) autoShootEnabled = s end)
+
 local bindRow = Instance.new("Frame"); bindRow.Position = UDim2.new(0, 8, 0, 130); bindRow.Size = UDim2.new(1, -16, 0, 46)
 bindRow.BackgroundColor3 = C.El; bindRow.BackgroundTransparency = 0.25; bindRow.BorderSizePixel = 0; bindRow.Active = false; bindRow.ZIndex = 19; bindRow.Parent = p; round(bindRow, 7)
-lbl(bindRow, "Tecla Silent (Sostener)", UDim2.new(0, 12, 0, 0), UDim2.new(0.45, 0, 1, 0), C.White, 13)
+lbl(bindRow, "Tecla Sostener (FOV Verde)", UDim2.new(0, 12, 0, 0), UDim2.new(0.46, 0, 1, 0), C.White, 12)
 silentKeyBtn = btn(bindRow, formatSilentKey(), UDim2.new(0.48, 0, 0.15, 0), UDim2.new(0.49, 0, 0.7, 0), C.RedD, 0.1)
-silentKeyBtn.MouseButton1Click:Connect(function() listeningSilentKey = true; silentKeyHeld = false; silentKeyBtn.Text = "Toca una tecla/clic..."; silentKeyBtn.BackgroundColor3 = C.Red end)
-drop(p, "Parte objetivo", 184, {"Cabeza", "Pecho", "Pies"}, function(partSel) aimPart = partSel end)
-sld(p, "FOV Silent", 238, 30, 500, 170, function(v) fovVal = v; syncFovCircle() end)
+silentKeyBtn.MouseButton1Click:Connect(function()
+	listeningSilentKey = true
+	silentKeyHeld = false
+	syncFovCircle()
+	silentKeyBtn.Text = "Toca tecla/clic..."
+	silentKeyBtn.BackgroundColor3 = C.Red
+end)
 
-sec(p, "AIM NORMAL PRECISO + VELOCIDAD BALA", 308)
-tog(p, "Activar Aim Smooth", 338, false, function(s) aimSmoothEnabled = s; syncFovCircle() end)
-sld(p, "Smooth Aim", 384, 5, 100, 65, function(v) aimSmoothVal = v end)
-tog(p, "Velocidad de bala", 454, false, function(s) bulletSpeedBoost = s end)
+drop(p, "Parte Silent", 184, {"Cabeza", "Pecho", "Pies"}, function(partSel) aimPart = partSel end)
+sld(p, "FOV (px)", 238, 30, 500, 170, function(v) fovVal = v; syncFovCircle() end)
+
+sec(p, "AIM NORMAL (HUMAN + NPC)", 308)
+tog(p, "Activar Aim Normal", 338, false, function(s)
+	normalAimEnabled = s
+	if not s then lockedNormalTargetChar = nil end
+	syncFovCircle()
+end)
+drop(p, "Parte Aim Normal", 384, {"Cabeza", "Pecho", "Pies"}, function(partSel) normalAimPart = partSel end)
+sld(p, "Smooth (0 = Max Preciso)", 438, 0, 100, 20, function(v) normalAimSmooth = v end)
+
+sec(p, "VELOCIDAD DE BALA", 508)
+tog(p, "Bala Rapida", 538, false, function(s) fastBulletEnabled = s end)
+sld(p, "Intervalo Bala", 584, 30, 250, 45, function(v) bulletDelayMs = v end, " ms")
 
 local optionsPopup = Instance.new("Frame")
 optionsPopup.Name = "WeaponRowOptionsPopup"
@@ -1709,14 +1761,30 @@ for k, b in pairs(tabBtns) do b.MouseButton1Click:Connect(function() setTab(k) e
 
 local dragging, dStart, sPos = false, nil, nil
 top.InputBegan:Connect(function(inp) if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true; dStart = inp.Position; sPos = main.Position end end)
-UIS.InputBegan:Connect(function(inp)
+
+UIS.InputBegan:Connect(function(inp, gameProcessed)
 	if closed then return end
 	if listeningSilentKey then
 		if inp.UserInputType == Enum.UserInputType.Keyboard then
-			if inp.KeyCode == Enum.KeyCode.Escape then listeningSilentKey = false; silentKeyBtn.Text = formatSilentKey(); silentKeyBtn.BackgroundColor3 = C.RedD; return end
-			silentKeyType = "Keyboard"; silentKeyCode = inp.KeyCode; listeningSilentKey = false; silentKeyBtn.Text = formatSilentKey(); silentKeyBtn.BackgroundColor3 = C.RedD; return
+			if inp.KeyCode == Enum.KeyCode.Escape then
+				listeningSilentKey = false
+				silentKeyBtn.Text = formatSilentKey()
+				silentKeyBtn.BackgroundColor3 = C.RedD
+				return
+			end
+			silentKeyType = "Keyboard"
+			silentKeyCode = inp.KeyCode
+			listeningSilentKey = false
+			silentKeyBtn.Text = formatSilentKey()
+			silentKeyBtn.BackgroundColor3 = C.RedD
+			return
 		elseif inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.MouseButton2 or inp.UserInputType.MouseButton3 then
-			silentKeyType = "Mouse"; silentKeyCode = inp.UserInputType; listeningSilentKey = false; silentKeyBtn.Text = formatSilentKey(); silentKeyBtn.BackgroundColor3 = C.RedD; return
+			silentKeyType = "Mouse"
+			silentKeyCode = inp.UserInputType
+			listeningSilentKey = false
+			silentKeyBtn.Text = formatSilentKey()
+			silentKeyBtn.BackgroundColor3 = C.RedD
+			return
 		end
 	end
 	if isMatchingSilentInput(inp) then
@@ -1724,12 +1792,14 @@ UIS.InputBegan:Connect(function(inp)
 		syncFovCircle()
 	end
 end)
+
 UIS.InputChanged:Connect(function(inp)
 	if inp.UserInputType == Enum.UserInputType.MouseMovement then
 		if dragSlider then dragSlider(inp.Position.X)
 		elseif dragging then local d = inp.Position - dStart; main.Position = UDim2.new(sPos.X.Scale, sPos.X.Offset + d.X, sPos.Y.Scale, sPos.Y.Offset + d.Y) end
 	end
 end)
+
 UIS.InputEnded:Connect(function(inp)
 	if isMatchingSilentInput(inp) then
 		silentKeyHeld = false
@@ -1741,9 +1811,14 @@ end)
 openBtn.MouseButton1Click:Connect(function() main.Visible = not main.Visible end)
 closeX.MouseButton1Click:Connect(function() main.Visible = false end)
 
+local lastVisualSync = 0
+local VISUAL_SYNC_INTERVAL = 0.08
+
 RunService.RenderStepped:Connect(function(dt)
 	if closed or not gui or not gui.Parent then return end
 	local step = math.min(dt, 0.05)
+	local now = os.clock()
+
 	if main.Visible and rainOn then
 		for _, d in ipairs(drops) do
 			d.y = d.y + d.s * step; if d.y - d.len > 520 then d.y = rng:NextNumber(-160, -20) end
@@ -1754,27 +1829,39 @@ RunService.RenderStepped:Connect(function(dt)
 			end
 		end
 	end
-	if spdOn or jmpOn then pcall(applyMove) end
-	if espOn or nameTagOn or weaponTagOn or markedPlayer then pcall(syncJugadorVisuals) end
-	if markedPlayer then pcall(updateTracerLine) else tracerLine.Visible = false end
-	if specOn then pcall(syncSpec) end
 
+	if spdOn or jmpOn then pcall(applyMove) end
+
+	if (now - lastVisualSync) >= VISUAL_SYNC_INTERVAL then
+		lastVisualSync = now
+		if espOn or nameTagOn or weaponTagOn or markedPlayer then pcall(syncJugadorVisuals) end
+		if specOn then pcall(syncSpec) end
+	end
+
+	if markedPlayer then pcall(updateTracerLine) else tracerLine.Visible = false end
 	syncFovCircle()
 
 	local cam = workspace.CurrentCamera
+	local activeTargetPart = nil
+
 	if cam then
-		if isSilentHeldActive() then
-			local targetPart, aimPos = getBestTargetInFov(cam)
+		if normalAimEnabled and not specOn then
+			local targetPart, aimPos, targetChar = getBestTargetInFov(cam, normalAimPart, lockedNormalTargetChar)
+			lockedNormalTargetChar = targetChar
 			if targetPart and aimPos then
-				applySilentFallbackStep(cam, aimPos)
+				activeTargetPart = targetPart
+				applyNormalAim(cam, aimPos, step)
 			end
-		elseif aimSmoothEnabled and not specOn and getEquippedWeapon() ~= nil then
-			local targetPart, aimPos = getBestTargetInFov(cam)
-			if targetPart and aimPos then
-				applySmoothAimStep(cam, aimPos)
-			end
+		else
+			lockedNormalTargetChar = nil
 		end
-		triggerAutoShot()
+
+		if not activeTargetPart and isSilentActive() then
+			local sPart = getBestTargetInFov(cam, aimPart, nil)
+			activeTargetPart = sPart
+		end
+
+		triggerAutoShot(activeTargetPart)
 	end
 end)
 

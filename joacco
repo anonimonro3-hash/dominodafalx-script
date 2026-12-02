@@ -1,10 +1,11 @@
 --[[
 	JOACCOXZZZ HUB - OPTIMIZADO
 	- Logo circular con arrastre táctil mejorado en celular (no se abre al deslizar, recuerda posición y ventana siempre al centro)
-	- No se cierra ni se oculta solo (protección de GUI y botón superior minimiza sin destruir)
+	- No se cierra ni se oculta solo (protección de GUI activa hasta usar "Cerrar Script" en Config; botón superior minimiza sin destruir)
 	- Círculo FOV del Aimbot visible aunque el menú esté minimizado o cerrado (cambia a verde al apuntar)
 	- Aim basado en Humanoid con seguimiento limpio y barra de Smooth (0 = directo)
 	- Detector en Config permanente (Cheat:SI para siempre al detectar anomalía o posición fuera/bajo/dentro de estructura)
+	- Botón "Cerrar Script" en Config para cerrar y limpiar todo por completo
 	- Nombres en español limpios y sin superposición al achicar la ventana
 ]]
 
@@ -108,6 +109,13 @@ local CFG = {
 	detectorInusual = false,
 }
 
+local scriptCerrado = false
+local conexiones = {}
+local function trackConn(conn)
+	table.insert(conexiones, conn)
+	return conn
+end
+
 local autoHopActivo = false
 local saltandoServidor = false
 local minimizada = false
@@ -116,7 +124,7 @@ local jugadoresMarcados = {}
 local jugadorEspectado = nil
 local cacheServidores = { data = nil, tiempo = 0, filtro = "" }
 local estadoMovimientoJugadores = {}
-local jugadoresCheatConfirmados = {} -- permanente una vez detectado
+local jugadoresCheatConfirmados = {}
 
 ----------------------------------------------------------------
 -- TRADUCCIÓN LIMPIA 100% EN ESPAÑOL (SIN FRAGMENTOS EN INGLÉS)
@@ -389,7 +397,6 @@ local function puntoDentroEstructura(pos, char)
 	for _, p in ipairs(parts) do
 		if p:IsA("BasePart") and p.CanCollide and p.Transparency < 0.92 then
 			local sz = p.Size
-			-- Estructura / muro / piso / bloque sólido grande (evita accesorios pequeños)
 			if math.max(sz.X, sz.Y, sz.Z) >= 4 and math.min(sz.X, sz.Y, sz.Z) >= 0.4 then
 				return true
 			end
@@ -410,14 +417,12 @@ local function posicionFueraOBajoMapa(pos, char)
 	if player.Character then table.insert(ignore, player.Character) end
 	rayParams.FilterDescendantsInstances = ignore
 
-	-- Comprueba si hay un techo/suelo sólido encima sin piso sólido debajo (debajo del mapa/estructura)
 	local arriba = workspace:Raycast(pos, Vector3.new(0, 60, 0), rayParams)
 	local abajo = workspace:Raycast(pos, Vector3.new(0, -120, 0), rayParams)
 	if arriba and arriba.Instance and arriba.Instance.CanCollide and not abajo then
 		return true
 	end
 
-	-- Fuera de límites extremos del mundo
 	if math.abs(pos.X) > 25000 or math.abs(pos.Z) > 25000 then
 		return true
 	end
@@ -474,7 +479,7 @@ local function actualizarDeteccionInusual(plr, char, hum, root)
 end
 
 ----------------------------------------------------------------
--- GUI BASE (PERSISTENTE Y PROTEGIDA)
+-- GUI BASE (PERSISTENTE Y PROTEGIDA HASTA CERRAR SCRIPT)
 ----------------------------------------------------------------
 local function obtenerPadre()
 	local ok, h = pcall(function() return gethui and gethui() end)
@@ -504,15 +509,16 @@ local gui = new("ScreenGui", {
 	Enabled = true,
 }, PADRE)
 
-gui:GetPropertyChangedSignal("Enabled"):Connect(function()
-	if not gui.Enabled then
+trackConn(gui:GetPropertyChangedSignal("Enabled"):Connect(function()
+	if not scriptCerrado and not gui.Enabled then
 		gui.Enabled = true
 	end
-end)
+end))
 
-gui.AncestryChanged:Connect(function(_, nuevoPadre)
-	if not nuevoPadre then
+trackConn(gui.AncestryChanged:Connect(function(_, nuevoPadre)
+	if not scriptCerrado and not nuevoPadre then
 		task.defer(function()
+			if scriptCerrado then return end
 			local destino = obtenerPadre()
 			if destino and not gui.Parent then
 				gui.Parent = destino
@@ -520,7 +526,7 @@ gui.AncestryChanged:Connect(function(_, nuevoPadre)
 			end
 		end)
 	end
-end)
+end))
 
 ----------------------------------------------------------------
 -- CÍRCULO FOV + AIMBOT BASADO EN HUMANOID
@@ -544,6 +550,7 @@ local fovStroke = new("UIStroke", {
 local objetivoHumanoidFijado = nil
 
 local function actualizarVisualFOV(apuntando)
+	if scriptCerrado then return end
 	local debeMostrar = AIM.activo and AIM.mostrarFov and gui.Enabled
 	fovFrame.Visible = debeMostrar
 	if not debeMostrar then return end
@@ -559,7 +566,7 @@ local function actualizarVisualFOV(apuntando)
 end
 
 local function teclaAimPresionada()
-	if not AIM.activo then return false end
+	if not AIM.activo or scriptCerrado then return false end
 	if not AIM.usarTecla then return true end
 	return UserInputService:IsKeyDown(AIM.tecla)
 end
@@ -584,7 +591,7 @@ local function obtenerParteApuntarDesdeHumanoid(hum, myRoot)
 end
 
 local function buscarObjetivoHumanoid()
-	if not camera then return nil end
+	if not camera or scriptCerrado then return nil end
 	local myChar = player.Character
 	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
 	if not myRoot then
@@ -595,7 +602,6 @@ local function buscarObjetivoHumanoid()
 	local vp = camera.ViewportSize
 	local centro = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
 
-	-- Si el Humanoid fijado sigue vivo, en rango y cerca del FOV, priorizarlo suavemente
 	if objetivoHumanoidFijado then
 		local parteFija, spFijo = obtenerParteApuntarDesdeHumanoid(objetivoHumanoidFijado, myRoot)
 		if parteFija and spFijo then
@@ -637,8 +643,8 @@ end
 local function sincronizarFluorJugador(plr)
 	local char = plr and plr.Character
 	if not char then return end
-	local marcado = jugadoresMarcados[plr] == true
-	local debeTenerFluor = FX.fluor or marcado
+	local marcado = (not scriptCerrado) and (jugadoresMarcados[plr] == true)
+	local debeTenerFluor = (not scriptCerrado) and (FX.fluor or marcado)
 	local hl = char:FindFirstChild("JoaccoFluorHighlight")
 
 	if debeTenerFluor then
@@ -807,7 +813,8 @@ local function obtenerInfoArmasESP(plr)
 	return enMano, todasStr
 end
 
-RunService.RenderStepped:Connect(function(dt)
+trackConn(RunService.RenderStepped:Connect(function(dt)
+	if scriptCerrado then return end
 	camera = workspace.CurrentCamera
 	if not camera then return end
 
@@ -815,7 +822,6 @@ RunService.RenderStepped:Connect(function(dt)
 		gui.Enabled = true
 	end
 
-	-- Aimbot basado en Humanoid con seguimiento controlado
 	local estaApuntando = false
 	if AIM.activo and teclaAimPresionada() then
 		local parteObjetivo, humObjetivo = buscarObjetivoHumanoid()
@@ -837,7 +843,6 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 	actualizarVisualFOV(estaApuntando)
 
-	-- Detector permanente cuando está encendido
 	local sospechososMap = {}
 	if CFG.detectorInusual then
 		for _, plr in ipairs(Players:GetPlayers()) do
@@ -859,7 +864,6 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	-- ESP
 	local hayAlgoActivo = FX.box or FX.mostrarNombre or FX.mostrarArma or FX.mostrarEnMano or CFG.detectorInusual
 	if not hayAlgoActivo then
 		for _, box in pairs(espPool) do
@@ -962,27 +966,29 @@ RunService.RenderStepped:Connect(function(dt)
 			end
 		end
 	end
-end)
+end))
 
-Players.PlayerAdded:Connect(function(plr)
-	plr.CharacterAdded:Connect(function()
+trackConn(Players.PlayerAdded:Connect(function(plr)
+	trackConn(plr.CharacterAdded:Connect(function()
+		if scriptCerrado then return end
 		task.wait(0.2)
 		estadoMovimientoJugadores[obtenerClaveJugador(plr)] = nil
 		sincronizarFluorJugador(plr)
-	end)
-end)
+	end))
+end))
 
 for _, plr in ipairs(Players:GetPlayers()) do
 	if plr ~= player then
-		plr.CharacterAdded:Connect(function()
+		trackConn(plr.CharacterAdded:Connect(function()
+			if scriptCerrado then return end
 			task.wait(0.2)
 			estadoMovimientoJugadores[obtenerClaveJugador(plr)] = nil
 			sincronizarFluorJugador(plr)
-		end)
+		end))
 	end
 end
 
-Players.PlayerRemoving:Connect(function(plr)
+trackConn(Players.PlayerRemoving:Connect(function(plr)
 	jugadoresMarcados[plr] = nil
 	cacheArmasESP[plr] = nil
 	if objetivoHumanoidFijado and objetivoHumanoidFijado.Parent == plr.Character then
@@ -998,7 +1004,7 @@ Players.PlayerRemoving:Connect(function(plr)
 			camera.CameraSubject = player.Character:FindFirstChildOfClass("Humanoid")
 		end
 	end
-end)
+end))
 
 ----------------------------------------------------------------
 -- VENTANA PRINCIPAL
@@ -1100,6 +1106,7 @@ waterSweep(panelZone, 6.8, 1.2, COL.purple)
 waterSweep(sideZone, 4.2, 0.5, COL.cyan)
 
 local function spawnBolt(container, radioCircular)
+	if scriptCerrado then return end
 	container = container or (math.random() < 0.28 and sideZone or panelZone)
 	local size = container.AbsoluteSize
 	if size.X < 10 then return end
@@ -1193,26 +1200,37 @@ local function hitButton(parent, x, y, w, h, radius, target, onClick)
 	local sc1 = new("UIScale", {}, clip)
 	local sc2 = target and new("UIScale", {}, target)
 	local function setScale(v, t, style)
+		if scriptCerrado then return end
 		tween(sc1, t, { Scale = v }, style)
 		if sc2 then tween(sc2, t, { Scale = v }, style) end
 	end
 
 	local btn = new("TextButton", { Text = "", BackgroundTransparency = 1, AutoButtonColor = false, ZIndex = 9 }, parent)
 	place(btn, x, y, w, h)
-	btn.MouseEnter:Connect(function()
+	trackConn(btn.MouseEnter:Connect(function()
+		if scriptCerrado then return end
 		setScale(1.04, 0.14)
 		tween(clip, 0.14, { BackgroundTransparency = 0.86 })
-	end)
-	btn.MouseLeave:Connect(function()
+	end))
+	trackConn(btn.MouseLeave:Connect(function()
+		if scriptCerrado then return end
 		setScale(1, 0.14)
 		tween(clip, 0.14, { BackgroundTransparency = 1 })
-	end)
-	btn.MouseButton1Down:Connect(function() setScale(0.95, 0.08) end)
-	btn.MouseButton1Up:Connect(function()
+	end))
+	trackConn(btn.MouseButton1Down:Connect(function()
+		if scriptCerrado then return end
+		setScale(0.95, 0.08)
+	end))
+	trackConn(btn.MouseButton1Up:Connect(function()
+		if scriptCerrado then return end
 		setScale(1.04, 0.12, Enum.EasingStyle.Back)
 		if FX.rayos then spawnBolt(panelZone) end
-	end)
-	if onClick then btn.MouseButton1Click:Connect(onClick) end
+	end))
+	if onClick then
+		trackConn(btn.MouseButton1Click:Connect(function()
+			if not scriptCerrado then onClick() end
+		end))
+	end
 	return btn
 end
 
@@ -1280,12 +1298,12 @@ local bubbleTouchPad = new("TextButton", {
 }, bubbleWrap)
 
 local function minimizar()
-	if minimizada then return end
+	if minimizada or scriptCerrado then return end
 	minimizada = true
 	bubbleWrap.Position = ultimaPosCirculo
 	tween(ms, 0.22, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
 	task.delay(0.22, function()
-		if not minimizada then return end
+		if scriptCerrado or not minimizada then return end
 		main.Visible = false
 		bubbleWrap.Visible = true
 		tween(bs, 0.22, { Scale = 1 }, Enum.EasingStyle.Back)
@@ -1293,11 +1311,11 @@ local function minimizar()
 end
 
 local function restaurar()
-	if not minimizada then return end
+	if not minimizada or scriptCerrado then return end
 	ultimaPosCirculo = bubbleWrap.Position
 	tween(bs, 0.18, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
 	task.delay(0.18, function()
-		if not minimizada then return end
+		if scriptCerrado or not minimizada then return end
 		bubbleWrap.Visible = false
 		main.Position = POS_CENTRO_MENU
 		main.Visible = true
@@ -1322,7 +1340,7 @@ local function habilitarArrastre(triggerObj, targetObj, onClick, alSoltar, umbra
 	local trackedInput = nil
 
 	local function iniciar(input)
-		if redimensionando or usandoSlider then return end
+		if scriptCerrado or redimensionando or usandoSlider then return end
 		if esClick(input) and not trackedInput then
 			trackedInput = input
 			dragging = true
@@ -1333,7 +1351,7 @@ local function habilitarArrastre(triggerObj, targetObj, onClick, alSoltar, umbra
 	end
 
 	local function mover(input)
-		if not dragging or redimensionando or usandoSlider then return end
+		if scriptCerrado or not dragging or redimensionando or usandoSlider then return end
 		if input ~= trackedInput and not esMovimiento(input) then return end
 		if trackedInput and input.UserInputType == Enum.UserInputType.Touch and input ~= trackedInput then return end
 		local d = input.Position - dragStart
@@ -1357,6 +1375,7 @@ local function habilitarArrastre(triggerObj, targetObj, onClick, alSoltar, umbra
 			local wasMoved = moved
 			dragging = false
 			trackedInput = nil
+			if scriptCerrado then return end
 			if wasMoved and alSoltar then
 				alSoltar(targetObj.Position)
 			elseif not wasMoved and onClick then
@@ -1365,11 +1384,11 @@ local function habilitarArrastre(triggerObj, targetObj, onClick, alSoltar, umbra
 		end
 	end
 
-	triggerObj.InputBegan:Connect(iniciar)
-	triggerObj.InputChanged:Connect(mover)
-	triggerObj.InputEnded:Connect(finalizar)
-	UserInputService.InputChanged:Connect(mover)
-	UserInputService.InputEnded:Connect(finalizar)
+	trackConn(triggerObj.InputBegan:Connect(iniciar))
+	trackConn(triggerObj.InputChanged:Connect(mover))
+	trackConn(triggerObj.InputEnded:Connect(finalizar))
+	trackConn(UserInputService.InputChanged:Connect(mover))
+	trackConn(UserInputService.InputEnded:Connect(finalizar))
 end
 
 habilitarArrastre(main, main, nil, nil, 5)
@@ -1391,13 +1410,16 @@ local function crearManijaBorde(props, dirX, dirY)
 	local active = false
 	local startMouse, startSize, startPos
 
-	handle.MouseEnter:Connect(function()
+	trackConn(handle.MouseEnter:Connect(function()
+		if scriptCerrado then return end
 		tween(handle, 0.12, { BackgroundTransparency = 0.55 })
-	end)
-	handle.MouseLeave:Connect(function()
+	end))
+	trackConn(handle.MouseLeave:Connect(function()
+		if scriptCerrado then return end
 		if not active then tween(handle, 0.12, { BackgroundTransparency = 0.88 }) end
-	end)
-	handle.InputBegan:Connect(function(input)
+	end))
+	trackConn(handle.InputBegan:Connect(function(input)
+		if scriptCerrado then return end
 		if esClick(input) then
 			active = true
 			redimensionando = true
@@ -1406,8 +1428,9 @@ local function crearManijaBorde(props, dirX, dirY)
 			startPos = main.Position
 			tween(handle, 0.1, { BackgroundTransparency = 0.35 })
 		end
-	end)
-	UserInputService.InputChanged:Connect(function(input)
+	end))
+	trackConn(UserInputService.InputChanged:Connect(function(input)
+		if scriptCerrado then return end
 		if active and esMovimiento(input) then
 			local delta = input.Position - startMouse
 			local newW = math.clamp(startSize.X.Offset + delta.X * dirX, CONFIG.MIN_ANCHO, CONFIG.MAX_ANCHO)
@@ -1423,14 +1446,16 @@ local function crearManijaBorde(props, dirX, dirY)
 				startPos.Y.Offset + (dirY < 0 and -actualDY * 0.5 or actualDY * 0.5)
 			)
 		end
-	end)
-	UserInputService.InputEnded:Connect(function(input)
+	end))
+	trackConn(UserInputService.InputEnded:Connect(function(input)
 		if active and esClick(input) then
 			active = false
 			redimensionando = false
-			tween(handle, 0.12, { BackgroundTransparency = 0.88 })
+			if not scriptCerrado then
+				tween(handle, 0.12, { BackgroundTransparency = 0.88 })
+			end
 		end
-	end)
+	end))
 end
 
 crearManijaBorde({ Position = UDim2.new(0, -4, 0, 12), Size = UDim2.new(0, 8, 1, -24) }, -1, 0)
@@ -1456,7 +1481,7 @@ crearManijaBorde({
 }, 1, 1)
 
 task.spawn(function()
-	while true do
+	while not scriptCerrado do
 		if gui.Parent then
 			if not gui.Enabled then
 				gui.Enabled = true
@@ -1480,7 +1505,8 @@ task.spawn(function()
 	end
 end)
 
-UserInputService.InputBegan:Connect(function(input, gp)
+trackConn(UserInputService.InputBegan:Connect(function(input, gp)
+	if scriptCerrado then return end
 	if not gp and input.KeyCode == Enum.KeyCode.RightShift then
 		if minimizada then
 			restaurar()
@@ -1488,7 +1514,7 @@ UserInputService.InputBegan:Connect(function(input, gp)
 			minimizar()
 		end
 	end
-end)
+end))
 
 hitButton(main, 886, 79, 44, 43, 8, nil, minimizar)
 hitButton(main, 939, 79, 46, 43, 8, nil, minimizar)
@@ -1515,6 +1541,7 @@ end
 
 local poblarJugadores
 local function seleccionar(nombre)
+	if scriptCerrado then return end
 	for n, p in pairs(pages) do p.Visible = (n == nombre) end
 	local cy = TABS[nombre].cy
 	tween(pill, 0.25, { Position = UDim2.fromScale((40 + 91) / BW, cy / BH) }, Enum.EasingStyle.Back)
@@ -1641,14 +1668,14 @@ end
 
 local statusBannerLbl
 local function setEstadoRadar(msg, color)
-	if statusBannerLbl then
+	if not scriptCerrado and statusBannerLbl then
 		statusBannerLbl.Text = msg
 		statusBannerLbl.TextColor3 = color or COL.text
 	end
 end
 
 local function saltarServidor(serverIdObjetivo, filtro)
-	if saltandoServidor then return end
+	if saltandoServidor or scriptCerrado then return end
 	saltandoServidor = true
 	programarReejecucion()
 
@@ -1822,6 +1849,7 @@ end
 local ultimaFirmaRadar = ""
 
 local function refrescarRadar(forzarRender)
+	if scriptCerrado then return false end
 	local actual = ORDEN_RAREZAS[indiceRareza]
 	local img = RAREZA_IMGS[actual]
 	if img and img ~= "" then
@@ -1913,7 +1941,8 @@ local function refrescarRadar(forzarRender)
 		}, fila)
 		corner(btnMarcar, 6)
 
-		btnMarcar.MouseButton1Click:Connect(function()
+		trackConn(btnMarcar.MouseButton1Click:Connect(function()
+			if scriptCerrado then return end
 			if not plr then
 				setEstadoRadar("⚠ El arma está en el suelo o mapa, no pertenece a un jugador.", COL.warn)
 				return
@@ -1921,7 +1950,7 @@ local function refrescarRadar(forzarRender)
 			jugadoresMarcados[plr] = not jugadoresMarcados[plr]
 			sincronizarFluorJugador(plr)
 			refrescarRadar(true)
-		end)
+		end))
 	end
 
 	setEstadoRadar(("✔ Se encontraron %d armas [%s]."):format(#encontrados, actual), COL.ok)
@@ -2085,6 +2114,7 @@ local function actualizarEstiloFiltroServidores(filtro)
 end
 
 local function poblarServidores(filtro, forzarApi)
+	if scriptCerrado then return end
 	modoFiltroServidores = filtro or "todos"
 	actualizarEstiloFiltroServidores(modoFiltroServidores)
 	limpiarLista(listaServ)
@@ -2101,6 +2131,7 @@ local function poblarServidores(filtro, forzarApi)
 
 	task.spawn(function()
 		local srvs = obtenerServidores(modoFiltroServidores, forzarApi)
+		if scriptCerrado then return end
 		if cargando and cargando.Parent then cargando:Destroy() end
 		if #srvs == 0 then
 			new("TextLabel", {
@@ -2153,9 +2184,11 @@ local function poblarServidores(filtro, forzarApi)
 				ZIndex = 8,
 			}, row)
 			corner(joinBtn, 6)
-			joinBtn.MouseButton1Click:Connect(function()
-				saltarServidor(s.id, modoFiltroServidores)
-			end)
+			trackConn(joinBtn.MouseButton1Click:Connect(function()
+				if not scriptCerrado then
+					saltarServidor(s.id, modoFiltroServidores)
+				end
+			end))
 		end
 	end)
 end
@@ -2193,6 +2226,7 @@ local gridToggles = new("UIGridLayout", {
 }, filaTogglesESP)
 
 local function ajustarGrillaToggles()
+	if scriptCerrado then return end
 	local w = filaTogglesESP.AbsoluteSize.X
 	if w <= 0 then return end
 	local cols = w < 460 and 3 or 6
@@ -2203,7 +2237,7 @@ local function ajustarGrillaToggles()
 	gridToggles.CellSize = UDim2.fromOffset(math.max(54, cellW), math.max(22, cellH))
 end
 
-filaTogglesESP:GetPropertyChangedSignal("AbsoluteSize"):Connect(ajustarGrillaToggles)
+trackConn(filaTogglesESP:GetPropertyChangedSignal("AbsoluteSize"):Connect(ajustarGrillaToggles))
 
 local function crearToggleResponsivo(parent, orden, textoBase, inicial, onToggle)
 	local b = new("TextButton", {
@@ -2220,13 +2254,14 @@ local function crearToggleResponsivo(parent, orden, textoBase, inicial, onToggle
 	corner(b, 7)
 	local st = new("UIStroke", { Color = inicial and COL.cyan or COL.blue, Thickness = 1.3 }, b)
 	local estado = inicial
-	b.MouseButton1Click:Connect(function()
+	trackConn(b.MouseButton1Click:Connect(function()
+		if scriptCerrado then return end
 		estado = not estado
 		b.Text = textoBase .. ": " .. (estado and "SÍ" or "NO")
 		b.TextColor3 = estado and COL.text or COL.sub
 		tween(st, 0.14, { Color = estado and COL.cyan or COL.blue })
 		onToggle(estado)
-	end)
+	end))
 	return b
 end
 
@@ -2265,13 +2300,14 @@ local btnColorESP = new("TextButton", {
 corner(btnColorESP, 7)
 new("UIStroke", { Color = COL.blue, Thickness = 1.3 }, btnColorESP)
 
-btnColorESP.MouseButton1Click:Connect(function()
+trackConn(btnColorESP.MouseButton1Click:Connect(function()
+	if scriptCerrado then return end
 	indiceColorESP = (indiceColorESP % #COLORES_ESP) + 1
 	local info = COLORES_ESP[indiceColorESP]
 	btnColorESP.Text = "Color: " .. info.nombre
 	btnColorESP.TextColor3 = COL.text
 	refrescarTodosLosFluores()
-end)
+end))
 
 task.defer(ajustarGrillaToggles)
 
@@ -2328,6 +2364,7 @@ new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.Layou
 new("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, listaPlayers)
 
 local function alternarSpect(plr)
+	if scriptCerrado then return end
 	if jugadorEspectado == plr then
 		jugadorEspectado = nil
 		if player.Character and player.Character:FindFirstChildOfClass("Humanoid") then
@@ -2342,15 +2379,17 @@ local function alternarSpect(plr)
 	poblarJugadores()
 end
 
-btnCamReset.MouseButton1Click:Connect(function()
+trackConn(btnCamReset.MouseButton1Click:Connect(function()
+	if scriptCerrado then return end
 	jugadorEspectado = nil
 	if player.Character and player.Character:FindFirstChildOfClass("Humanoid") then
 		camera.CameraSubject = player.Character:FindFirstChildOfClass("Humanoid")
 	end
 	poblarJugadores()
-end)
+end))
 
 poblarJugadores = function()
+	if scriptCerrado then return end
 	limpiarLista(listaPlayers)
 	local idx = 0
 	for _, plr in ipairs(Players:GetPlayers()) do
@@ -2424,9 +2463,11 @@ poblarJugadores = function()
 				ZIndex = 8,
 			}, card)
 			corner(specBtn, 6)
-			specBtn.MouseButton1Click:Connect(function()
-				alternarSpect(plr)
-			end)
+			trackConn(specBtn.MouseButton1Click:Connect(function()
+				if not scriptCerrado then
+					alternarSpect(plr)
+				end
+			end))
 		end
 	end
 
@@ -2526,9 +2567,11 @@ local function crearFilaControl(orden, titulo, textoDerecha, onAccion)
 	new("UIStroke", { Color = COL.cyan, Thickness = 1.3 }, btnAccion)
 
 	if onAccion then
-		btnAccion.MouseButton1Click:Connect(function()
-			onAccion(btnAccion)
-		end)
+		trackConn(btnAccion.MouseButton1Click:Connect(function()
+			if not scriptCerrado then
+				onAccion(btnAccion)
+			end
+		end))
 	end
 
 	return fila, btnAccion
@@ -2542,7 +2585,6 @@ crearFilaControl(1, "Aimbot", "APAGADO", function(btn)
 	actualizarVisualFOV(false)
 end)
 
--- Fila 2: Barra deslizante de Smooth (0 = directo)
 local filaSmooth = new("Frame", {
 	Size = UDim2.new(1, 0, 0, 48),
 	BackgroundColor3 = COL.card,
@@ -2619,6 +2661,7 @@ local sliderPad = new("TextButton", {
 }, trackSmooth)
 
 local function setSmoothDesdeX(posX)
+	if scriptCerrado then return end
 	local absPos = trackSmooth.AbsolutePosition.X
 	local absW = math.max(1, trackSmooth.AbsoluteSize.X)
 	local ratio = math.clamp((posX - absPos) / absW, 0, 1)
@@ -2640,26 +2683,28 @@ local function setSmoothDesdeX(posX)
 end
 
 local sliderInputActivo = nil
-sliderPad.InputBegan:Connect(function(input)
+trackConn(sliderPad.InputBegan:Connect(function(input)
+	if scriptCerrado then return end
 	if esClick(input) and not sliderInputActivo then
 		sliderInputActivo = input
 		usandoSlider = true
 		setSmoothDesdeX(input.Position.X)
 	end
-end)
+end))
 
-UserInputService.InputChanged:Connect(function(input)
+trackConn(UserInputService.InputChanged:Connect(function(input)
+	if scriptCerrado then return end
 	if sliderInputActivo and (input == sliderInputActivo or esMovimiento(input)) then
 		setSmoothDesdeX(input.Position.X)
 	end
-end)
+end))
 
-UserInputService.InputEnded:Connect(function(input)
+trackConn(UserInputService.InputEnded:Connect(function(input)
 	if sliderInputActivo and (input == sliderInputActivo or esClick(input)) then
 		sliderInputActivo = nil
 		usandoSlider = false
 	end
-end)
+end))
 
 crearFilaControl(3, "Círculo FOV (Verde al apuntar)", "VISIBLE", function(btn)
 	AIM.mostrarFov = not AIM.mostrarFov
@@ -2686,32 +2731,70 @@ crearFilaControl(5, "Distancia Máxima Aim", tostring(AIM.distanciaMax) .. " stu
 end)
 
 local _, btnModoTecla = crearFilaControl(6, "Modo de Activación", "CON TECLA", nil)
-btnModoTecla.MouseButton1Click:Connect(function()
+trackConn(btnModoTecla.MouseButton1Click:Connect(function()
+	if scriptCerrado then return end
 	AIM.usarTecla = not AIM.usarTecla
 	btnModoTecla.Text = AIM.usarTecla and "CON TECLA" or "SIEMPRE ACTIVO"
 	btnModoTecla.TextColor3 = AIM.usarTecla and COL.text or COL.ok
-end)
+end))
 
 local _, btnTeclaAim = crearFilaControl(7, "Tecla para Apuntar", "Tecla: " .. AIM.tecla.Name, nil)
 local esperandoTecla = false
-btnTeclaAim.MouseButton1Click:Connect(function()
-	if esperandoTecla then return end
+trackConn(btnTeclaAim.MouseButton1Click:Connect(function()
+	if scriptCerrado or esperandoTecla then return end
 	esperandoTecla = true
 	btnTeclaAim.Text = "Presioná una tecla..."
 	btnTeclaAim.TextColor3 = COL.warn
-end)
+end))
 
-UserInputService.InputBegan:Connect(function(input, gp)
+trackConn(UserInputService.InputBegan:Connect(function(input, gp)
+	if scriptCerrado then return end
 	if esperandoTecla and input.UserInputType == Enum.UserInputType.Keyboard then
 		AIM.tecla = input.KeyCode
 		esperandoTecla = false
 		btnTeclaAim.Text = "Tecla: " .. AIM.tecla.Name
 		btnTeclaAim.TextColor3 = COL.text
 	end
-end)
+end))
 
 ----------------------------------------------------------------
--- PÁGINA: CONFIGURACIÓN (DETECTOR PERMANENTE DE ESTRUCTURAS / ANOMALÍAS)
+-- CIERRE COMPLETO DEL SCRIPT
+----------------------------------------------------------------
+local function cerrarScriptCompleto()
+	if scriptCerrado then return end
+	scriptCerrado = true
+	AIM.activo = false
+	AIM.mostrarFov = false
+	CFG.detectorInusual = false
+	autoHopActivo = false
+	objetivoHumanoidFijado = nil
+	jugadorEspectado = nil
+
+	for _, conn in ipairs(conexiones) do
+		pcall(function() conn:Disconnect() end)
+	end
+	table.clear(conexiones)
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr.Character then
+			local hl = plr.Character:FindFirstChild("JoaccoFluorHighlight")
+			if hl then hl:Destroy() end
+		end
+	end
+
+	pcall(function()
+		if player.Character and player.Character:FindFirstChildOfClass("Humanoid") and workspace.CurrentCamera then
+			workspace.CurrentCamera.CameraSubject = player.Character:FindFirstChildOfClass("Humanoid")
+		end
+	end)
+
+	if gui and gui.Parent then
+		gui:Destroy()
+	end
+end
+
+----------------------------------------------------------------
+-- PÁGINA: CONFIGURACIÓN (DETECTOR PERMANENTE + BOTÓN CERRAR SCRIPT)
 ----------------------------------------------------------------
 local pConfig = crearPagina("Config")
 
@@ -2734,7 +2817,7 @@ new("TextLabel", {
 	Position = UDim2.new(0, 52, 0, 0),
 	Size = UDim2.new(1, -60, 1, 0),
 	BackgroundTransparency = 1,
-	Text = "Configuración • Detector Permanente (Cheat:NO / Cheat:SI)",
+	Text = "Configuración • Detector Permanente y Control del Script",
 	Font = Enum.Font.GothamBold,
 	TextSize = 15.5,
 	TextColor3 = COL.text,
@@ -2791,27 +2874,69 @@ local btnDetector = new("TextButton", {
 corner(btnDetector, 8)
 local stDetector = new("UIStroke", { Color = COL.purple, Thickness = 1.5 }, btnDetector)
 
-btnDetector.MouseButton1Click:Connect(function()
+trackConn(btnDetector.MouseButton1Click:Connect(function()
+	if scriptCerrado then return end
 	CFG.detectorInusual = not CFG.detectorInusual
 	btnDetector.Text = CFG.detectorInusual and "ENCENDIDO" or "APAGADO"
 	btnDetector.TextColor3 = CFG.detectorInusual and COL.ok or COL.sub
 	tween(stDetector, 0.15, { Color = CFG.detectorInusual and COL.ok or COL.purple })
-end)
+end))
+
+local filaCerrarScript = new("Frame", {
+	Position = UDim2.new(0, 14, 0, 78),
+	Size = UDim2.new(1, -28, 0, 52),
+	BackgroundColor3 = COL.card,
+	BackgroundTransparency = 0.2,
+	BorderSizePixel = 0,
+	ZIndex = 6,
+}, cfgContenedor)
+corner(filaCerrarScript, 10)
+new("UIStroke", { Color = COL.bad, Thickness = 1.4 }, filaCerrarScript)
+
+new("TextLabel", {
+	Position = UDim2.new(0, 14, 0, 0),
+	Size = UDim2.new(0.62, 0, 1, 0),
+	BackgroundTransparency = 1,
+	Text = "Cerrar Script (Apaga todo y elimina la interfaz)",
+	Font = Enum.Font.GothamBold,
+	TextSize = 12,
+	TextColor3 = COL.text,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextTruncate = Enum.TextTruncate.AtEnd,
+	ZIndex = 7,
+}, filaCerrarScript)
+
+local btnCerrarScript = new("TextButton", {
+	AnchorPoint = Vector2.new(1, 0.5),
+	Position = UDim2.new(1, -12, 0.5, 0),
+	Size = UDim2.fromOffset(165, 32),
+	BackgroundColor3 = Color3.fromRGB(65, 16, 26),
+	Text = "CERRAR SCRIPT",
+	Font = Enum.Font.GothamBlack,
+	TextSize = 12,
+	TextColor3 = COL.bad,
+	BorderSizePixel = 0,
+	ZIndex = 8,
+}, filaCerrarScript)
+corner(btnCerrarScript, 8)
+new("UIStroke", { Color = COL.bad, Thickness = 1.5 }, btnCerrarScript)
+
+trackConn(btnCerrarScript.MouseButton1Click:Connect(cerrarScriptCompleto))
 
 ----------------------------------------------------------------
 -- LOOP DE ESCANEO + AUTO-HOP
 ----------------------------------------------------------------
 task.spawn(function()
-	while true do
+	while not scriptCerrado do
 		if gui.Parent then
 			local hayArma = refrescarRadar(false)
-			if pages["Player"] and pages["Player"].Visible then
+			if not scriptCerrado and pages["Player"] and pages["Player"].Visible then
 				poblarJugadores()
 			end
 
-			if autoHopActivo and not hayArma and not saltandoServidor then
+			if autoHopActivo and not hayArma and not saltandoServidor and not scriptCerrado then
 				task.wait(CONFIG.ESPERA_AUTOHOP)
-				if autoHopActivo and not saltandoServidor and not refrescarRadar(false) then
+				if not scriptCerrado and autoHopActivo and not saltandoServidor and not refrescarRadar(false) then
 					saltarServidor(nil, modoFiltroServidores)
 				end
 			else

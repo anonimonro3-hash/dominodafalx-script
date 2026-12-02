@@ -1,8 +1,9 @@
 --[[
 	JOACCOXZZZ HUB - OPTIMIZADO
+	- Logo circular con arrastre táctil mejorado en celular (no se abre al deslizar, recuerda posición y ventana siempre al centro)
 	- No se cierra ni se oculta solo (protección de GUI y botón superior minimiza sin destruir)
-	- Círculo FOV del Aimbot visible aunque el menú esté minimizado o cerrado
-	- Nombres en español limpios, sin superposición al achicar y ventana siempre al centro
+	- Círculo FOV del Aimbot visible aunque el menú esté minimizado o cerrado (cambia a verde al apuntar)
+	- Nombres en español limpios y sin superposición al achicar la ventana
 ]]
 
 local TweenService = game:GetService("TweenService")
@@ -1015,12 +1016,12 @@ local function hitButton(parent, x, y, w, h, radius, target, onClick)
 end
 
 ----------------------------------------------------------------
--- BURBUJA MINIMIZAR
+-- BURBUJA MINIMIZAR (MEJORADA PARA CELULAR / TÁCTIL)
 ----------------------------------------------------------------
 local bubbleWrap = new("Frame", {
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = ultimaPosCirculo,
-	Size = UDim2.fromOffset(72, 72),
+	Size = UDim2.fromOffset(76, 76),
 	BackgroundTransparency = 1,
 	Visible = false,
 	Active = true,
@@ -1030,13 +1031,13 @@ local bubbleWrap = new("Frame", {
 local bubble = new("Frame", {
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.5),
-	Size = UDim2.fromOffset(46, 46),
+	Size = UDim2.fromOffset(48, 48),
 	BackgroundColor3 = Color3.fromRGB(10, 20, 55),
 	BackgroundTransparency = 0.12,
 	Active = true,
 	ZIndex = 11,
 }, bubbleWrap)
-corner(bubble, 23)
+corner(bubble, 24)
 local bs = new("UIScale", { Scale = 0 }, bubbleWrap)
 local bStroke = new("UIStroke", { Thickness = 3, Color = Color3.new(1, 1, 1) }, bubble)
 local bGrad = new("UIGradient", {
@@ -1067,6 +1068,15 @@ else
 		ZIndex = 12,
 	}, bubble)
 end
+
+local bubbleTouchPad = new("TextButton", {
+	Text = "",
+	BackgroundTransparency = 1,
+	Size = UDim2.fromScale(1, 1),
+	AutoButtonColor = false,
+	Active = true,
+	ZIndex = 14,
+}, bubbleWrap)
 
 local function minimizar()
 	if minimizada then return end
@@ -1100,36 +1110,70 @@ end
 ----------------------------------------------------------------
 local redimensionando = false
 
-local function draggable(obj, onClick, alSoltar)
-	local dragging, moved, dragStart, startPos = false, false, nil, nil
-	obj.InputBegan:Connect(function(input)
+local function habilitarArrastre(triggerObj, targetObj, onClick, alSoltar, umbralMov)
+	targetObj = targetObj or triggerObj
+	local umbral = umbralMov or 5
+	local dragging = false
+	local moved = false
+	local dragStart = nil
+	local startPos = nil
+	local trackedInput = nil
+
+	local function iniciar(input)
 		if redimensionando then return end
-		if esClick(input) then
-			dragging, moved = true, false
-			dragStart, startPos = input.Position, obj.Position
+		if esClick(input) and not trackedInput then
+			trackedInput = input
+			dragging = true
+			moved = false
+			dragStart = input.Position
+			startPos = targetObj.Position
 		end
-	end)
-	obj.InputEnded:Connect(function(input)
-		if esClick(input) then
+	end
+
+	local function mover(input)
+		if not dragging or redimensionando then return end
+		if input ~= trackedInput and not esMovimiento(input) then return end
+		if trackedInput and input.UserInputType == Enum.UserInputType.Touch and input ~= trackedInput then return end
+		local d = input.Position - dragStart
+		if d.Magnitude > umbral then
+			moved = true
+		end
+		if moved then
+			targetObj.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + d.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + d.Y
+			)
+		end
+	end
+
+	local function finalizar(input)
+		if not dragging then return end
+		if trackedInput and input.UserInputType == Enum.UserInputType.Touch and input ~= trackedInput then return end
+		if esClick(input) or input.UserInputType == Enum.UserInputType.Touch then
 			local wasMoved = moved
 			dragging = false
-			if wasMoved and alSoltar then alSoltar(obj.Position) end
-			if not wasMoved and onClick then onClick() end
+			trackedInput = nil
+			if wasMoved and alSoltar then
+				alSoltar(targetObj.Position)
+			elseif not wasMoved and onClick then
+				onClick()
+			end
 		end
-	end)
-	UserInputService.InputChanged:Connect(function(input)
-		if dragging and not redimensionando and esMovimiento(input) then
-			local d = input.Position - dragStart
-			if d.Magnitude > 4 then moved = true end
-			obj.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-		end
-	end)
+	end
+
+	triggerObj.InputBegan:Connect(iniciar)
+	triggerObj.InputChanged:Connect(mover)
+	triggerObj.InputEnded:Connect(finalizar)
+	UserInputService.InputChanged:Connect(mover)
+	UserInputService.InputEnded:Connect(finalizar)
 end
 
-draggable(main)
-draggable(bubbleWrap, restaurar, function(posActual)
+habilitarArrastre(main, main, nil, nil, 5)
+habilitarArrastre(bubbleTouchPad, bubbleWrap, restaurar, function(posActual)
 	ultimaPosCirculo = posActual
-end)
+end, 10)
 
 local function crearManijaBorde(props, dirX, dirY)
 	local handle = new("TextButton", {
@@ -1244,7 +1288,6 @@ UserInputService.InputBegan:Connect(function(input, gp)
 	end
 end)
 
--- Ambos botones superiores minimizan de forma segura sin destruir la GUI
 hitButton(main, 886, 79, 44, 43, 8, nil, minimizar)
 hitButton(main, 939, 79, 46, 43, 8, nil, minimizar)
 

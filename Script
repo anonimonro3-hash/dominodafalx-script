@@ -148,14 +148,17 @@ end
 local cachedTargets = {}
 local lastTargetsRefresh = 0
 local TARGETS_REFRESH_INTERVAL = 0.25
+local ignoreNpcsEnabled = false
 
-local function collectAllTargets(forceRefresh)
+local function collectAllTargets(forceRefresh, excludeNpcs)
 	local now = os.clock()
 	if not forceRefresh and (now - lastTargetsRefresh) < TARGETS_REFRESH_INTERVAL and #cachedTargets > 0 then
 		local validList = {}
 		for _, hd in ipairs(cachedTargets) do
 			if hd and hd.char and hd.char.Parent and hd.hum and hd.hum.Health > 0 and hd.root and hd.root.Parent then
-				table.insert(validList, hd)
+				if not (excludeNpcs and hd.isNpc) then
+					table.insert(validList, hd)
+				end
 			end
 		end
 		if #validList > 0 then
@@ -193,6 +196,16 @@ local function collectAllTargets(forceRefresh)
 
 	cachedTargets = list
 	lastTargetsRefresh = now
+
+	if excludeNpcs then
+		local filtered = {}
+		for _, hd in ipairs(list) do
+			if not hd.isNpc then
+				table.insert(filtered, hd)
+			end
+		end
+		return filtered
+	end
 	return list
 end
 
@@ -755,7 +768,7 @@ local function getBestTargetInFov(cam, partMode, stickyChar, maxDistStuds)
 	local distLimit = tonumber(maxDistStuds) or 999999
 	local ctr = fovFrame.AbsolutePosition + (fovFrame.AbsoluteSize * 0.5)
 	local bestPart, bestDist, bestChar = nil, fovVal, nil
-	local targets = collectAllTargets(false)
+	local targets = collectAllTargets(false, ignoreNpcsEnabled)
 
 	if stickyChar and stickyChar.Parent then
 		local stickyRadius = fovVal * 1.28
@@ -1028,11 +1041,17 @@ tog(p, "Weapon (Mano + Distancia)", 254, false, function(s) weaponTagOn = s; syn
 drop(p, "Color", 300, {"Celeste", "Verde", "Rojo", "Azul", "Morado", "Blanco", "Amarillo"}, function(c) espColName = c; syncJugadorVisuals() end)
 
 p = pages["Combate"]
-sec(p, "SILENT AIM (HUMAN + NPC)", 8)
-tog(p, "Activar Silent Aim", 38, false, function(s) silentEnabled = s; syncFovCircle() end)
-tog(p, "Auto Disparar (Silent)", 84, false, function(s) autoShootEnabled = s end)
+sec(p, "FILTRO DE OBJETIVOS (HUMAN / NPC)", 8)
+tog(p, "Ignorar NPCs / Bots", 38, false, function(s)
+	ignoreNpcsEnabled = s
+	lockedNormalTargetChar = nil
+end)
 
-local bindRow = Instance.new("Frame"); bindRow.Position = UDim2.new(0, 8, 0, 130); bindRow.Size = UDim2.new(1, -16, 0, 46)
+sec(p, "SILENT AIM (HUMAN + NPC)", 88)
+tog(p, "Activar Silent Aim", 118, false, function(s) silentEnabled = s; syncFovCircle() end)
+tog(p, "Auto Disparar (Silent)", 164, false, function(s) autoShootEnabled = s end)
+
+local bindRow = Instance.new("Frame"); bindRow.Position = UDim2.new(0, 8, 0, 210); bindRow.Size = UDim2.new(1, -16, 0, 46)
 bindRow.BackgroundColor3 = C.El; bindRow.BackgroundTransparency = 0.25; bindRow.BorderSizePixel = 0; bindRow.Active = false; bindRow.ZIndex = 19; bindRow.Parent = p; round(bindRow, 7)
 lbl(bindRow, "Tecla Sostener (FOV Verde)", UDim2.new(0, 12, 0, 0), UDim2.new(0.46, 0, 1, 0), C.White, 12)
 silentKeyBtn = btn(bindRow, formatSilentKey(), UDim2.new(0.48, 0, 0.15, 0), UDim2.new(0.49, 0, 0.7, 0), C.RedD, 0.1)
@@ -1045,18 +1064,18 @@ silentKeyBtn.MouseButton1Click:Connect(function()
 	silentKeyBtn.BackgroundColor3 = C.Red
 end)
 
-drop(p, "Parte Silent", 184, {"Cabeza", "Pecho", "Pies"}, function(partSel) aimPart = partSel end)
-sld(p, "FOV (px)", 238, 30, 500, 170, function(v) fovVal = v; syncFovCircle() end)
-sld(p, "Distancia Silent", 308, 30, 1000, 350, function(v) silentAimMaxDist = v end, " st")
+drop(p, "Parte Silent", 264, {"Cabeza", "Pecho", "Pies"}, function(partSel) aimPart = partSel end)
+sld(p, "FOV (px)", 318, 30, 500, 170, function(v) fovVal = v; syncFovCircle() end)
+sld(p, "Distancia Silent", 388, 30, 1000, 350, function(v) silentAimMaxDist = v end, " st")
 
-sec(p, "AIM NORMAL (HUMAN + NPC)", 380)
-tog(p, "Activar Aim Normal", 410, false, function(s)
+sec(p, "AIM NORMAL (HUMAN + NPC)", 460)
+tog(p, "Activar Aim Normal", 490, false, function(s)
 	normalAimEnabled = s
 	if not s then lockedNormalTargetChar = nil end
 	syncFovCircle()
 end)
 
-local normalBindRow = Instance.new("Frame"); normalBindRow.Position = UDim2.new(0, 8, 0, 456); normalBindRow.Size = UDim2.new(1, -16, 0, 46)
+local normalBindRow = Instance.new("Frame"); normalBindRow.Position = UDim2.new(0, 8, 0, 536); normalBindRow.Size = UDim2.new(1, -16, 0, 46)
 normalBindRow.BackgroundColor3 = C.El; normalBindRow.BackgroundTransparency = 0.25; normalBindRow.BorderSizePixel = 0; normalBindRow.Active = false; normalBindRow.ZIndex = 19; normalBindRow.Parent = p; round(normalBindRow, 7)
 lbl(normalBindRow, "Tecla Aim Normal (Esc = Sin tecla)", UDim2.new(0, 12, 0, 0), UDim2.new(0.46, 0, 1, 0), C.White, 12)
 normalAimKeyBtn = btn(normalBindRow, formatNormalAimKey(), UDim2.new(0.48, 0, 0.15, 0), UDim2.new(0.49, 0, 0.7, 0), C.RedD, 0.1)
@@ -1070,13 +1089,13 @@ normalAimKeyBtn.MouseButton1Click:Connect(function()
 	normalAimKeyBtn.BackgroundColor3 = C.Red
 end)
 
-drop(p, "Parte Aim Normal", 510, {"Cabeza", "Pecho", "Pies"}, function(partSel) normalAimPart = partSel end)
-sld(p, "Smooth (0 = Max Preciso)", 564, 0, 100, 20, function(v) normalAimSmooth = v end)
-sld(p, "Distancia Aim Normal", 634, 30, 1000, 250, function(v) normalAimMaxDist = v end, " st")
+drop(p, "Parte Aim Normal", 590, {"Cabeza", "Pecho", "Pies"}, function(partSel) normalAimPart = partSel end)
+sld(p, "Smooth (0 = Max Preciso)", 644, 0, 100, 20, function(v) normalAimSmooth = v end)
+sld(p, "Distancia Aim Normal", 714, 30, 1000, 250, function(v) normalAimMaxDist = v end, " st")
 
-sec(p, "VELOCIDAD DE BALA", 706)
-tog(p, "Bala Rapida", 736, false, function(s) fastBulletEnabled = s end)
-sld(p, "Intervalo Bala", 782, 30, 250, 45, function(v) bulletDelayMs = v end, " ms")
+sec(p, "VELOCIDAD DE BALA", 786)
+tog(p, "Bala Rapida", 816, false, function(s) fastBulletEnabled = s end)
+sld(p, "Intervalo Bala", 862, 30, 250, 45, function(v) bulletDelayMs = v end, " ms")
 
 local optionsPopup = Instance.new("Frame")
 optionsPopup.Name = "WeaponRowOptionsPopup"
